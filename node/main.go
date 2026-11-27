@@ -36,6 +36,7 @@ type server struct {
 	maxPendingTxs        int
 	chainFile            string
 	db                   *bolt.DB
+	peers                []string
 }
 
 func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
@@ -74,13 +75,23 @@ func (s *server) balanceLocked(address string) int64 {
 	return balance
 }
 
-// validateBlockTxsLocked makes sure the block only contains transactions that
-// are in the pool, pays the expected reward and never spends more than the
-// sender owns. It must be called while holding s.mu.
-func (s *server) validateBlockTxsLocked(block *pb.Block) error {
+// validateBlockTxsLocked makes sure the block pays the expected reward and
+// never spends more than the sender owns. When requirePending is true every
+// non-coinbase transaction must already be in the local pool; peer blocks set
+// it to false because their transactions may not have reached us yet. It must
+// be called while holding s.mu.
+func (s *server) validateBlockTxsLocked(block *pb.Block, requirePending bool) error {
 	pending := make(map[string]bool, len(s.pendingBlock.Txs))
 	for _, tx := range s.pendingBlock.Txs {
 		pending[tx.Hash] = true
+	}
+
+	known := make(map[string]bool)
+
+	for _, chainBlock := range s.chain {
+		for _, tx := range chainBlock.Txs {
+			known[tx.Hash] = true
+		}
 	}
 
 	balances := make(map[string]int64)
@@ -124,7 +135,11 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 			continue
 		}
 
-		if !pending[tx.Hash] {
+		if known[tx.Hash] {
+			return fmt.Errorf("block contains transaction already in the chain: %s", tx.Hash)
+		}
+
+		if requirePending && !pending[tx.Hash] {
 			return fmt.Errorf("block contains unknown transaction %s", tx.Hash)
 		}
 
@@ -236,7 +251,7 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 		return nil, status.Error(codes.FailedPrecondition, "block interval has not elapsed")
 	}
 
-	if err := s.validateBlockTxsLocked(req); err != nil {
+	if err := s.validateBlockTxsLocked(req, true); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
@@ -265,9 +280,138 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 	s.chain = nextChain
 	s.pendingBlock = nextPending
 
+	go s.broadcastBlock(req)
+
 	return &pb.BlockResponse{
 		Block: req,
 	}, nil
+}
+
+func (s *server) hasBlockLocked(hash string) bool {
+	for _, block := range s.chain {
+		if block.Hash == hash {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *server) pruneInvalidPendingLocked() error {
+	if len(s.pendingBlock.Txs) == 0 {
+		return nil
+	}
+
+	balances := make(map[string]int64)
+
+	balanceOf := func(address string) int64 {
+		if balance, ok := balances[address]; ok {
+			return balance
+		}
+
+		balance := s.balanceLocked(address)
+		balances[address] = balance
+
+		return balance
+	}
+
+	kept := make([]*pb.Tx, 0, len(s.pendingBlock.Txs))
+
+	for _, tx := range s.pendingBlock.Txs {
+		from := utils.NormalizeAddress(tx.FromAddress)
+
+		if balanceOf(from) < tx.Amount+tx.Fee {
+			continue
+		}
+
+		balances[from] -= tx.Amount + tx.Fee
+		kept = append(kept, tx)
+	}
+
+	if len(kept) == len(s.pendingBlock.Txs) {
+		return nil
+	}
+
+	next := proto.Clone(s.pendingBlock).(*pb.Block)
+	next.Txs = kept
+
+	if err := s.persistPendingLocked(next); err != nil {
+		return err
+	}
+
+	s.pendingBlock = next
+
+	return nil
+}
+
+func (s *server) SubmitBlock(ctx context.Context, req *pb.Block) (*pb.SubmitBlockResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "block is required")
+	}
+
+	if err := utils.IsValidBlock(req); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hasBlockLocked(req.Hash) {
+		return &pb.SubmitBlockResponse{Accepted: false}, nil
+	}
+
+	latestBlock := s.getLatestBlock()
+
+	if req.PreviousHash != latestBlock.Hash {
+		go s.syncAllPeers()
+
+		return &pb.SubmitBlockResponse{Accepted: false}, nil
+	}
+
+	if req.Difficulty != s.difficulty {
+		return nil, status.Error(codes.InvalidArgument, "invalid difficulty")
+	}
+
+	if req.Timestamp < latestBlock.Timestamp {
+		return nil, status.Error(codes.InvalidArgument, "invalid timestamp")
+	}
+
+	if err := s.validateBlockTxsLocked(req, false); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	included := make(map[string]bool, len(req.Txs))
+	for _, tx := range req.Txs {
+		if !utils.IsCoinbaseTx(tx) {
+			included[tx.Hash] = true
+		}
+	}
+
+	nextPending := newPendingBlock(req.Hash, s.difficulty)
+	for _, tx := range s.pendingBlock.Txs {
+		if !included[tx.Hash] {
+			nextPending.Txs = append(nextPending.Txs, tx)
+		}
+	}
+
+	nextChain := make([]*pb.Block, len(s.chain)+1)
+	copy(nextChain, s.chain)
+	nextChain[len(s.chain)] = req
+
+	if err := s.persistBlockLocked(uint64(len(s.chain)), req, nextPending); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to persist peer block: %v", err)
+	}
+
+	s.chain = nextChain
+	s.pendingBlock = nextPending
+
+	if err := s.pruneInvalidPendingLocked(); err != nil {
+		log.Printf("failed to prune pending transactions after peer block: %v", err)
+	}
+
+	go s.broadcastBlock(req)
+
+	return &pb.SubmitBlockResponse{Accepted: true}, nil
 }
 
 func (s *server) GetTxByHash(ctx context.Context, req *pb.HashRequest) (*pb.Tx, error) {
@@ -418,6 +562,8 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 
 	s.pendingBlock = nextPending
 
+	go s.broadcastTx(req)
+
 	return &pb.TxResponse{
 		TxHash: req.Hash,
 		Status: pb.TxResponse_PENDING,
@@ -471,7 +617,8 @@ func main() {
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
 	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback listening without authentication")
 	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
-	peerAddress := flag.String("peer", "", "peer node to sync the chain from")
+	var peers stringList
+	flag.Var(&peers, "peer", "peer node to sync and gossip with (repeatable)")
 	peerInterval := flag.Duration("peer-interval", 30*time.Second, "peer sync interval")
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
 	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
@@ -513,9 +660,11 @@ func main() {
 	}
 	defer s.Close()
 
-	if *peerAddress != "" {
-		log.Printf("syncing chain from peer %s every %s", *peerAddress, *peerInterval)
-		go s.syncLoop(*peerAddress, *peerInterval)
+	s.peers = peers
+
+	for _, peer := range peers {
+		log.Printf("syncing and gossiping with peer %s every %s", peer, *peerInterval)
+		go s.syncLoop(peer, *peerInterval)
 	}
 
 	lis, err := net.Listen("tcp", *listenAddress)

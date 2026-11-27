@@ -59,19 +59,20 @@ to choose another path:
 Pass `-data ""` to run with in-memory state only. Chain files from older
 versions are not compatible; remove the old file when upgrading.
 
-## Peer sync
+## Peer sync and gossip
 
-A node can bootstrap from or replicate another node by periodically adopting a
-longer valid chain:
+A node can connect to one or more peers. Transactions and blocks are gossiped,
+and nodes periodically adopt a longer valid chain. Equal-height forks are
+resolved deterministically by the lexicographically smaller tip hash:
 
 ```bash
-./pixelpay-node -data node2.db -listen 127.0.0.1:3002 \
-  -peer 127.0.0.1:3001 -peer-interval 30s
+./pixelpay-node -data node1.db -listen 127.0.0.1:3001 \
+  -peer 127.0.0.1:3002 -peer 127.0.0.1:3003 -peer-interval 30s
 ```
 
 Peer connections currently use plaintext gRPC and are intended for trusted
-networks. This is longest-chain sync, not a full peer-to-peer consensus network:
-equal-height forks are not resolved and blocks are not gossiped.
+networks. This is Nakamoto-style longest-chain selection, not a full Byzantine
+consensus protocol; peers can censor or withhold blocks.
 
 ## Network security
 
@@ -136,10 +137,11 @@ the node running:
 ./pixelpay-miner -node localhost:3000 -address <wallet-address>
 ```
 
-Send a transaction to another address:
+Send a transaction to another address. The default fee is 1 PXL; higher fees
+are prioritized by miners:
 
 ```bash
-./pixelpay-wallet -send -receiver <receiver-address> -amount 10
+./pixelpay-wallet -send -receiver <receiver-address> -amount 10 -fee 1
 ```
 
 ## Wallet security
@@ -172,5 +174,7 @@ keeps the passphrase out of shell history and process arguments.
   secp256k1 key recovery.
 - Transactions include a random nonce, are domain-separated with a chain ID, and
   expire after 24 hours.
+- Every transaction pays a fee. Miners order the mempool by fee, collect fees in
+  the coinbase, and evict the lowest-fee transaction when the pool is full.
 - Block difficulty is fixed by the node and every block's proof of work is
   checked before it is accepted.

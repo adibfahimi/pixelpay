@@ -594,6 +594,50 @@ func (x *BlockResponse) GetBlock() *Block {
 	return nil
 }
 
+type SubmitBlockResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitBlockResponse) Reset() {
+	*x = SubmitBlockResponse{}
+	mi := &file_api_api_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitBlockResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitBlockResponse) ProtoMessage() {}
+
+func (x *SubmitBlockResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_api_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitBlockResponse.ProtoReflect.Descriptor instead.
+func (*SubmitBlockResponse) Descriptor() ([]byte, []int) {
+	return file_api_api_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SubmitBlockResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
 type BlocksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Blocks        []*Block               `protobuf:"bytes,1,rep,name=blocks,proto3" json:"blocks,omitempty"`
@@ -603,7 +647,7 @@ type BlocksResponse struct {
 
 func (x *BlocksResponse) Reset() {
 	*x = BlocksResponse{}
-	mi := &file_api_api_proto_msgTypes[9]
+	mi := &file_api_api_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -615,7 +659,7 @@ func (x *BlocksResponse) String() string {
 func (*BlocksResponse) ProtoMessage() {}
 
 func (x *BlocksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_api_proto_msgTypes[9]
+	mi := &file_api_api_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -628,7 +672,7 @@ func (x *BlocksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlocksResponse.ProtoReflect.Descriptor instead.
 func (*BlocksResponse) Descriptor() ([]byte, []int) {
-	return file_api_api_proto_rawDescGZIP(), []int{9}
+	return file_api_api_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BlocksResponse) GetBlocks() []*Block {
@@ -648,7 +692,7 @@ type BlockToMineResponse struct {
 
 func (x *BlockToMineResponse) Reset() {
 	*x = BlockToMineResponse{}
-	mi := &file_api_api_proto_msgTypes[10]
+	mi := &file_api_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -660,7 +704,7 @@ func (x *BlockToMineResponse) String() string {
 func (*BlockToMineResponse) ProtoMessage() {}
 
 func (x *BlockToMineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_api_proto_msgTypes[10]
+	mi := &file_api_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -673,7 +717,7 @@ func (x *BlockToMineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockToMineResponse.ProtoReflect.Descriptor instead.
 func (*BlockToMineResponse) Descriptor() ([]byte, []int) {
-	return file_api_api_proto_rawDescGZIP(), []int{10}
+	return file_api_api_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BlockToMineResponse) GetBlock() *Block {
@@ -739,12 +783,14 @@ const file_api_api_proto_rawDesc = "" +
 	"difficulty\x18\a \x01(\x03R\n" +
 	"difficulty\"8\n" +
 	"\rBlockResponse\x12'\n" +
-	"\x05block\x18\x01 \x01(\v2\x11.blockchain.BlockR\x05block\";\n" +
+	"\x05block\x18\x01 \x01(\v2\x11.blockchain.BlockR\x05block\"1\n" +
+	"\x13SubmitBlockResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\";\n" +
 	"\x0eBlocksResponse\x12)\n" +
 	"\x06blocks\x18\x01 \x03(\v2\x11.blockchain.BlockR\x06blocks\"V\n" +
 	"\x13BlockToMineResponse\x12'\n" +
 	"\x05block\x18\x01 \x01(\v2\x11.blockchain.BlockR\x05block\x12\x16\n" +
-	"\x06reward\x18\x02 \x01(\x03R\x06reward2\x99\x04\n" +
+	"\x06reward\x18\x02 \x01(\x03R\x06reward2\xde\x04\n" +
 	"\x11BlockchainService\x128\n" +
 	"\fGetAllBlocks\x12\x11.blockchain.Empty\x1a\x11.blockchain.Block\"\x000\x01\x12F\n" +
 	"\x0eGetBlockByHash\x12\x17.blockchain.HashRequest\x1a\x19.blockchain.BlockResponse\"\x00\x12:\n" +
@@ -755,7 +801,8 @@ const file_api_api_proto_rawDesc = "" +
 	"\n" +
 	"GetBalance\x12\x1a.blockchain.AddressRequest\x1a\x1b.blockchain.BalanceResponse\"\x00\x12G\n" +
 	"\n" +
-	"GetAccount\x12\x1a.blockchain.AddressRequest\x1a\x1b.blockchain.AccountResponse\"\x00B/Z-github.com/adibfahimi/pixelpay/api;blockchainb\x06proto3"
+	"GetAccount\x12\x1a.blockchain.AddressRequest\x1a\x1b.blockchain.AccountResponse\"\x00\x12C\n" +
+	"\vSubmitBlock\x12\x11.blockchain.Block\x1a\x1f.blockchain.SubmitBlockResponse\"\x00B/Z-github.com/adibfahimi/pixelpay/api;blockchainb\x06proto3"
 
 var (
 	file_api_api_proto_rawDescOnce sync.Once
@@ -770,7 +817,7 @@ func file_api_api_proto_rawDescGZIP() []byte {
 }
 
 var file_api_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_api_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_api_api_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_api_api_proto_goTypes = []any{
 	(TxResponse_Status)(0),      // 0: blockchain.TxResponse.Status
 	(*Empty)(nil),               // 1: blockchain.Empty
@@ -782,8 +829,9 @@ var file_api_api_proto_goTypes = []any{
 	(*HashRequest)(nil),         // 7: blockchain.HashRequest
 	(*Block)(nil),               // 8: blockchain.Block
 	(*BlockResponse)(nil),       // 9: blockchain.BlockResponse
-	(*BlocksResponse)(nil),      // 10: blockchain.BlocksResponse
-	(*BlockToMineResponse)(nil), // 11: blockchain.BlockToMineResponse
+	(*SubmitBlockResponse)(nil), // 10: blockchain.SubmitBlockResponse
+	(*BlocksResponse)(nil),      // 11: blockchain.BlocksResponse
+	(*BlockToMineResponse)(nil), // 12: blockchain.BlockToMineResponse
 }
 var file_api_api_proto_depIdxs = []int32{
 	0,  // 0: blockchain.TxResponse.status:type_name -> blockchain.TxResponse.Status
@@ -799,16 +847,18 @@ var file_api_api_proto_depIdxs = []int32{
 	1,  // 10: blockchain.BlockchainService.GetBlockToMine:input_type -> blockchain.Empty
 	4,  // 11: blockchain.BlockchainService.GetBalance:input_type -> blockchain.AddressRequest
 	4,  // 12: blockchain.BlockchainService.GetAccount:input_type -> blockchain.AddressRequest
-	8,  // 13: blockchain.BlockchainService.GetAllBlocks:output_type -> blockchain.Block
-	9,  // 14: blockchain.BlockchainService.GetBlockByHash:output_type -> blockchain.BlockResponse
-	9,  // 15: blockchain.BlockchainService.AddBlock:output_type -> blockchain.BlockResponse
-	2,  // 16: blockchain.BlockchainService.GetTxByHash:output_type -> blockchain.Tx
-	3,  // 17: blockchain.BlockchainService.SendTx:output_type -> blockchain.TxResponse
-	11, // 18: blockchain.BlockchainService.GetBlockToMine:output_type -> blockchain.BlockToMineResponse
-	5,  // 19: blockchain.BlockchainService.GetBalance:output_type -> blockchain.BalanceResponse
-	6,  // 20: blockchain.BlockchainService.GetAccount:output_type -> blockchain.AccountResponse
-	13, // [13:21] is the sub-list for method output_type
-	5,  // [5:13] is the sub-list for method input_type
+	8,  // 13: blockchain.BlockchainService.SubmitBlock:input_type -> blockchain.Block
+	8,  // 14: blockchain.BlockchainService.GetAllBlocks:output_type -> blockchain.Block
+	9,  // 15: blockchain.BlockchainService.GetBlockByHash:output_type -> blockchain.BlockResponse
+	9,  // 16: blockchain.BlockchainService.AddBlock:output_type -> blockchain.BlockResponse
+	2,  // 17: blockchain.BlockchainService.GetTxByHash:output_type -> blockchain.Tx
+	3,  // 18: blockchain.BlockchainService.SendTx:output_type -> blockchain.TxResponse
+	12, // 19: blockchain.BlockchainService.GetBlockToMine:output_type -> blockchain.BlockToMineResponse
+	5,  // 20: blockchain.BlockchainService.GetBalance:output_type -> blockchain.BalanceResponse
+	6,  // 21: blockchain.BlockchainService.GetAccount:output_type -> blockchain.AccountResponse
+	10, // 22: blockchain.BlockchainService.SubmitBlock:output_type -> blockchain.SubmitBlockResponse
+	14, // [14:23] is the sub-list for method output_type
+	5,  // [5:14] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -825,7 +875,7 @@ func file_api_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_api_proto_rawDesc), len(file_api_api_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

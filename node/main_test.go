@@ -679,6 +679,62 @@ func TestGetAccountIncludesPending(t *testing.T) {
 	}
 }
 
+func TestSubmitBlockAcceptsPeerBlock(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	key, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
+	mustAddBlock(t, s, bootstrap)
+
+	tx := testSignedTx(t, key, minerAddress, recipient, 10)
+
+	block := &pb.Block{
+		PreviousHash: s.getLatestBlock().Hash,
+		Txs:          []*pb.Tx{tx},
+		Timestamp:    time.Now().Unix(),
+		Difficulty:   s.difficulty,
+	}
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
+
+	if err := utils.MineBlock(block); err != nil {
+		t.Fatalf("failed to mine peer block: %v", err)
+	}
+
+	res, err := s.SubmitBlock(ctx, block)
+	if err != nil {
+		t.Fatalf("failed to submit peer block: %v", err)
+	}
+
+	if !res.Accepted {
+		t.Fatal("expected peer block to be accepted")
+	}
+
+	if len(s.chain) != 3 {
+		t.Fatalf("chain length = %d, want 3", len(s.chain))
+	}
+
+	if balance := mustBalance(t, s, minerAddress); balance != 90 {
+		t.Fatalf("miner balance = %d, want 90", balance)
+	}
+
+	if balance := mustBalance(t, s, recipient); balance != 10 {
+		t.Fatalf("recipient balance = %d, want 10", balance)
+	}
+
+	replay, err := s.SubmitBlock(ctx, block)
+	if err != nil {
+		t.Fatalf("failed to replay peer block: %v", err)
+	}
+
+	if replay.Accepted {
+		t.Fatal("expected duplicate peer block to be ignored")
+	}
+}
+
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 

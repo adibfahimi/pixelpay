@@ -13,6 +13,7 @@ service BlockchainService {
   rpc GetBlockToMine(Empty) returns (BlockToMineResponse) {}
   rpc GetBalance(AddressRequest) returns (BalanceResponse) {}
   rpc GetAccount(AddressRequest) returns (AccountResponse) {}
+  rpc SubmitBlock(Block) returns (SubmitBlockResponse) {}
 }
 
 message Empty {}
@@ -67,6 +68,8 @@ message Block {
 }
 
 message BlockResponse { Block block = 1; }
+
+message SubmitBlockResponse { bool accepted = 1; }
 
 message BlocksResponse { repeated Block blocks = 1; }
 

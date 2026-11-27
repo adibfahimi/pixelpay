@@ -308,8 +308,17 @@ func (s *server) adoptChainLocked(chain []*pb.Block, difficulty int64) (bool, er
 		return false, err
 	}
 
-	if len(chain) <= len(s.chain) {
+	if len(chain) < len(s.chain) {
 		return false, nil
+	}
+
+	if len(chain) == len(s.chain) {
+		localTip := s.getLatestBlock().Hash
+		peerTip := chain[len(chain)-1].Hash
+
+		if peerTip >= localTip {
+			return false, nil
+		}
 	}
 
 	pending := newPendingBlock(chain[len(chain)-1].Hash, difficulty)
