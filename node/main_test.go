@@ -182,6 +182,35 @@ func TestNodeBootstrapAndTransfer(t *testing.T) {
 	}
 }
 
+func TestAddBlockReportsStaleTip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, tx); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	// Re-submit the block after another block has advanced the tip.
+	_, err := s.AddBlock(ctx, block)
+	requireCode(t, err, codes.Aborted)
+
+	if !strings.Contains(err.Error(), "previous hash") {
+		t.Fatalf("expected a previous hash error, got: %v", err)
+	}
+}
+
 func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 	ctx := context.Background()
 

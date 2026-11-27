@@ -174,14 +174,10 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.canMineLocked() {
-		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
-	}
-
 	latestBlock := s.getLatestBlock()
 
 	if latestBlock.Hash != req.PreviousHash {
-		return nil, status.Error(codes.InvalidArgument, "invalid previous hash")
+		return nil, status.Error(codes.Aborted, "invalid previous hash: chain tip changed")
 	}
 
 	if req.Difficulty != s.difficulty {
@@ -190,6 +186,10 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 
 	if req.Timestamp < latestBlock.Timestamp {
 		return nil, status.Error(codes.InvalidArgument, "invalid timestamp")
+	}
+
+	if !s.canMineLocked() {
+		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
 	}
 
 	if err := s.validateBlockTxsLocked(req); err != nil {
