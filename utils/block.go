@@ -4,18 +4,27 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
+	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/config"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
+// CalculateBlockHash returns the canonical hash of a block. String fields are
+// length prefixed to avoid ambiguous concatenations.
 func CalculateBlockHash(b *pb.Block) string {
-	b.MerkleRoot = CalculateMerkleRoot(b)
+	payload := fmt.Sprintf("%d:%s|%d:%s|%d|%d|%d",
+		len(b.PreviousHash), b.PreviousHash,
+		len(b.MerkleRoot), b.MerkleRoot,
+		b.Timestamp, b.Nonce, b.Difficulty,
+	)
 
-	return crypto.Keccak256Hash([]byte(fmt.Sprintf("%v%v%v%v", b.PreviousHash, b.MerkleRoot, b.Timestamp, b.Nonce))).Hex()
+	return crypto.Keccak256Hash([]byte(payload)).Hex()
 }
 
+// CalculateMerkleRoot computes the Merkle root of the block transactions.
 func CalculateMerkleRoot(b *pb.Block) string {
 	var hashes []string
 
@@ -46,12 +55,42 @@ func CalculateMerkleRoot(b *pb.Block) string {
 	return hashes[0]
 }
 
+// TargetForDifficulty returns the proof of work target for a difficulty.
+func TargetForDifficulty(difficulty int64) (*big.Int, error) {
+	if difficulty < 1 || difficulty > config.MaxDifficulty {
+		return nil, fmt.Errorf("invalid difficulty: %d", difficulty)
+	}
+
+	return new(big.Int).Lsh(big.NewInt(1), uint(256-difficulty)), nil
+}
+
+// IsValidBlockHash checks that a block hash satisfies the block difficulty.
+func IsValidBlockHash(hash string, difficulty int64) error {
+	target, err := TargetForDifficulty(difficulty)
+	if err != nil {
+		return fmt.Errorf("invalid block: %v", err)
+	}
+
+	hashInt, ok := new(big.Int).SetString(strings.TrimPrefix(hash, "0x"), 16)
+	if !ok {
+		return fmt.Errorf("invalid block: hash is not valid hex")
+	}
+
+	if hashInt.Cmp(target) >= 0 {
+		return fmt.Errorf("invalid block: hash does not meet difficulty target")
+	}
+
+	return nil
+}
+
+// IsValidBlock validates a block, its proof of work, its transactions and
+// their signatures.
 func IsValidBlock(block *pb.Block) error {
 	if block.PreviousHash == "" {
 		return fmt.Errorf("invalid block: previous hash is empty")
 	}
 
-	if block.Nonce == 0 {
+	if block.Nonce <= 0 {
 		return fmt.Errorf("invalid block: nonce is invalid")
 	}
 
@@ -59,15 +98,48 @@ func IsValidBlock(block *pb.Block) error {
 		return fmt.Errorf("invalid block: timestamp is invalid")
 	}
 
+	maxTimestamp := time.Now().Add(time.Duration(config.MaxBlockFutureDrift) * time.Second).Unix()
+	if block.Timestamp > maxTimestamp {
+		return fmt.Errorf("invalid block: timestamp is too far in the future")
+	}
+
 	if block.Hash == "" {
 		return fmt.Errorf("invalid block: hash is empty")
+	}
+
+	if block.Difficulty < 1 || block.Difficulty > config.MaxDifficulty {
+		return fmt.Errorf("invalid block: difficulty is invalid")
+	}
+
+	if block.MerkleRoot != CalculateMerkleRoot(block) {
+		return fmt.Errorf("invalid block: merkle root is invalid")
 	}
 
 	if block.Hash != CalculateBlockHash(block) {
 		return fmt.Errorf("invalid block: hash is invalid")
 	}
 
+	if err := IsValidBlockHash(block.Hash, block.Difficulty); err != nil {
+		return err
+	}
+
+	coinbaseCount := 0
+
 	for _, tx := range block.Txs {
+		if IsCoinbaseTx(tx) {
+			coinbaseCount++
+
+			if coinbaseCount > 1 {
+				return fmt.Errorf("invalid block: multiple coinbase transactions")
+			}
+
+			if err := IsValidCoinbaseTx(tx); err != nil {
+				return fmt.Errorf("invalid block: %v", err)
+			}
+
+			continue
+		}
+
 		if err := IsValidTx(tx); err != nil {
 			return fmt.Errorf("invalid block: invalid transaction: %v", err)
 		}
@@ -76,24 +148,32 @@ func IsValidBlock(block *pb.Block) error {
 	return nil
 }
 
+// MineBlock finds a nonce that satisfies the block difficulty. It returns an
+// error instead of looping forever when the nonce space is exhausted.
 func MineBlock(b *pb.Block) error {
-	target := new(big.Int)
-	target.Exp(big.NewInt(2), new(big.Int).Sub(big.NewInt(256), new(big.Int).SetInt64(b.Difficulty)), nil)
+	target, err := TargetForDifficulty(b.Difficulty)
+	if err != nil {
+		return err
+	}
+
+	if b.Nonce < 1 {
+		b.Nonce = 1
+	}
+
+	b.MerkleRoot = CalculateMerkleRoot(b)
 
 	for {
 		hash := CalculateBlockHash(b)
-		hashInt := new(big.Int)
-		hashInt.SetString(hash[2:], 16)
-
-		if hashInt.Cmp(target) == -1 {
+		hashInt, ok := new(big.Int).SetString(strings.TrimPrefix(hash, "0x"), 16)
+		if ok && hashInt.Cmp(target) < 0 {
 			b.Hash = hash
 			return nil
 		}
 
-		b.Nonce++
-
-		if b.Nonce > config.MAX_NONCE {
-			return errors.New("block mining failed")
+		if b.Nonce >= config.MaxNonce {
+			return errors.New("block mining failed: nonce exhausted")
 		}
+
+		b.Nonce++
 	}
 }

@@ -1,3 +1,29 @@
 package config
 
-const MAX_NONCE = ^int64(0)
+import "math"
+
+const (
+	// MaxNonce is the highest nonce a miner will try before giving up.
+	MaxNonce = int64(math.MaxInt64)
+
+	// DefaultDifficulty is the number of leading zero bits required by the
+	// proof of work. It is intentionally low so the demo chain stays usable.
+	DefaultDifficulty = int64(4)
+
+	// MaxDifficulty bounds the amount of work a block may require and keeps
+	// target calculations within the 256-bit hash space.
+	MaxDifficulty = int64(64)
+
+	// DefaultMiningReward is paid to the miner through the coinbase transaction.
+	DefaultMiningReward = int64(50)
+
+	// MaxPendingTxs limits the size of the transaction pool.
+	MaxPendingTxs = 1000
+
+	// MaxBlockFutureDrift is the maximum number of seconds a block timestamp
+	// may be ahead of the node clock.
+	MaxBlockFutureDrift = int64(120)
+
+	// MaxGRPCMessageSize is the largest gRPC message the node accepts or sends.
+	MaxGRPCMessageSize = 4 << 20 // 4 MiB
+)
