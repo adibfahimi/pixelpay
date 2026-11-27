@@ -19,15 +19,16 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	BlockchainService_GetAllBlocks_FullMethodName   = "/blockchain.BlockchainService/GetAllBlocks"
-	BlockchainService_GetBlockByHash_FullMethodName = "/blockchain.BlockchainService/GetBlockByHash"
-	BlockchainService_AddBlock_FullMethodName       = "/blockchain.BlockchainService/AddBlock"
-	BlockchainService_GetTxByHash_FullMethodName    = "/blockchain.BlockchainService/GetTxByHash"
-	BlockchainService_SendTx_FullMethodName         = "/blockchain.BlockchainService/SendTx"
-	BlockchainService_GetBlockToMine_FullMethodName = "/blockchain.BlockchainService/GetBlockToMine"
-	BlockchainService_GetBalance_FullMethodName     = "/blockchain.BlockchainService/GetBalance"
-	BlockchainService_GetAccount_FullMethodName     = "/blockchain.BlockchainService/GetAccount"
-	BlockchainService_SubmitBlock_FullMethodName    = "/blockchain.BlockchainService/SubmitBlock"
+	BlockchainService_GetAllBlocks_FullMethodName            = "/blockchain.BlockchainService/GetAllBlocks"
+	BlockchainService_GetBlockByHash_FullMethodName          = "/blockchain.BlockchainService/GetBlockByHash"
+	BlockchainService_AddBlock_FullMethodName                = "/blockchain.BlockchainService/AddBlock"
+	BlockchainService_GetTxByHash_FullMethodName             = "/blockchain.BlockchainService/GetTxByHash"
+	BlockchainService_SendTx_FullMethodName                  = "/blockchain.BlockchainService/SendTx"
+	BlockchainService_GetBlockToMine_FullMethodName          = "/blockchain.BlockchainService/GetBlockToMine"
+	BlockchainService_GetBalance_FullMethodName              = "/blockchain.BlockchainService/GetBalance"
+	BlockchainService_GetAccount_FullMethodName              = "/blockchain.BlockchainService/GetAccount"
+	BlockchainService_SubmitBlock_FullMethodName             = "/blockchain.BlockchainService/SubmitBlock"
+	BlockchainService_ListAccountTransactions_FullMethodName = "/blockchain.BlockchainService/ListAccountTransactions"
 )
 
 // BlockchainServiceClient is the client API for BlockchainService service.
@@ -43,6 +44,7 @@ type BlockchainServiceClient interface {
 	GetBalance(ctx context.Context, in *AddressRequest, opts ...grpc.CallOption) (*BalanceResponse, error)
 	GetAccount(ctx context.Context, in *AddressRequest, opts ...grpc.CallOption) (*AccountResponse, error)
 	SubmitBlock(ctx context.Context, in *Block, opts ...grpc.CallOption) (*SubmitBlockResponse, error)
+	ListAccountTransactions(ctx context.Context, in *AccountTxRequest, opts ...grpc.CallOption) (*AccountTxResponse, error)
 }
 
 type blockchainServiceClient struct {
@@ -152,6 +154,16 @@ func (c *blockchainServiceClient) SubmitBlock(ctx context.Context, in *Block, op
 	return out, nil
 }
 
+func (c *blockchainServiceClient) ListAccountTransactions(ctx context.Context, in *AccountTxRequest, opts ...grpc.CallOption) (*AccountTxResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AccountTxResponse)
+	err := c.cc.Invoke(ctx, BlockchainService_ListAccountTransactions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BlockchainServiceServer is the server API for BlockchainService service.
 // All implementations must embed UnimplementedBlockchainServiceServer
 // for forward compatibility.
@@ -165,6 +177,7 @@ type BlockchainServiceServer interface {
 	GetBalance(context.Context, *AddressRequest) (*BalanceResponse, error)
 	GetAccount(context.Context, *AddressRequest) (*AccountResponse, error)
 	SubmitBlock(context.Context, *Block) (*SubmitBlockResponse, error)
+	ListAccountTransactions(context.Context, *AccountTxRequest) (*AccountTxResponse, error)
 	mustEmbedUnimplementedBlockchainServiceServer()
 }
 
@@ -201,6 +214,9 @@ func (UnimplementedBlockchainServiceServer) GetAccount(context.Context, *Address
 }
 func (UnimplementedBlockchainServiceServer) SubmitBlock(context.Context, *Block) (*SubmitBlockResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SubmitBlock not implemented")
+}
+func (UnimplementedBlockchainServiceServer) ListAccountTransactions(context.Context, *AccountTxRequest) (*AccountTxResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAccountTransactions not implemented")
 }
 func (UnimplementedBlockchainServiceServer) mustEmbedUnimplementedBlockchainServiceServer() {}
 func (UnimplementedBlockchainServiceServer) testEmbeddedByValue()                           {}
@@ -378,6 +394,24 @@ func _BlockchainService_SubmitBlock_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _BlockchainService_ListAccountTransactions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AccountTxRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BlockchainServiceServer).ListAccountTransactions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BlockchainService_ListAccountTransactions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BlockchainServiceServer).ListAccountTransactions(ctx, req.(*AccountTxRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // BlockchainService_ServiceDesc is the grpc.ServiceDesc for BlockchainService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -416,6 +450,10 @@ var BlockchainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SubmitBlock",
 			Handler:    _BlockchainService_SubmitBlock_Handler,
+		},
+		{
+			MethodName: "ListAccountTransactions",
+			Handler:    _BlockchainService_ListAccountTransactions_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

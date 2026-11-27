@@ -735,6 +735,80 @@ func TestSubmitBlockAcceptsPeerBlock(t *testing.T) {
 	}
 }
 
+func TestListAccountTransactions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	key, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
+	mustAddBlock(t, s, bootstrap)
+
+	history, err := s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: minerAddress})
+	if err != nil {
+		t.Fatalf("failed to get history: %v", err)
+	}
+
+	if history.Total != 1 || len(history.Transactions) != 1 {
+		t.Fatalf("expected one mined transaction, got total=%d len=%d", history.Total, len(history.Transactions))
+	}
+
+	if history.Transactions[0].Direction != "mined" || history.Transactions[0].Amount != 50 {
+		t.Fatalf("unexpected mined entry: %+v", history.Transactions[0])
+	}
+
+	tx := testSignedTx(t, key, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, tx); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	history, err = s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: minerAddress})
+	if err != nil {
+		t.Fatalf("failed to get pending history: %v", err)
+	}
+
+	if history.Total != 2 || !history.Transactions[0].Pending || history.Transactions[0].Direction != "sent" {
+		t.Fatalf("unexpected pending sent history: %+v", history.Transactions)
+	}
+
+	recipientHistory, err := s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: recipient})
+	if err != nil {
+		t.Fatalf("failed to get recipient history: %v", err)
+	}
+
+	if recipientHistory.Total != 1 || !recipientHistory.Transactions[0].Pending || recipientHistory.Transactions[0].Direction != "received" {
+		t.Fatalf("unexpected pending received history: %+v", recipientHistory.Transactions)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
+	mustAddBlock(t, s, block)
+
+	history, err = s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: minerAddress, Limit: 1, Offset: 1})
+	if err != nil {
+		t.Fatalf("failed to get paginated history: %v", err)
+	}
+
+	if history.Total != 3 || len(history.Transactions) != 1 || history.Transactions[0].Pending {
+		t.Fatalf("unexpected paginated history: %+v", history)
+	}
+
+	recipientHistory, err = s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: recipient})
+	if err != nil {
+		t.Fatalf("failed to get confirmed recipient history: %v", err)
+	}
+
+	if recipientHistory.Total != 1 || recipientHistory.Transactions[0].Pending || recipientHistory.Transactions[0].BlockHeight != 2 {
+		t.Fatalf("unexpected confirmed recipient history: %+v", recipientHistory.Transactions)
+	}
+
+	if _, err := s.ListAccountTransactions(ctx, &pb.AccountTxRequest{Address: "0x123"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected invalid address error, got: %v", err)
+	}
+}
+
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 

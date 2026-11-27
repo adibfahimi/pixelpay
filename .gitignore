@@ -10,6 +10,8 @@ pixelpay-chain.db
 
 # built binaries
 bin/
+cmd/wallet-gui/build/
+cmd/wallet-gui/frontend/wailsjs/
 pixelpay-node
 pixelpay-wallet
 pixelpay-miner

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PixelPay Wallet</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">P</div>
+          <div>
+            <h1>PixelPay</h1>
+            <span class="brand-subtitle">Desktop Wallet</span>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="node-badge" class="badge badge-offline">offline</span>
+          <button id="lock-btn" class="button ghost hidden">Lock</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="lock-view" class="lock-shell">
+          <div class="lock-card">
+            <div class="lock-mark">✦</div>
+
+            <div id="create-view" class="auth-view hidden">
+              <h2>Create a new wallet</h2>
+              <p class="muted">
+                This generates a new private key on this device. Encrypt it with
+                a passphrase, or leave the fields empty for a test wallet.
+              </p>
+
+              <label class="field">
+                <span>Passphrase <em>optional</em></span>
+                <input
+                  id="create-passphrase"
+                  type="password"
+                  placeholder="Choose a strong passphrase"
+                  autocomplete="new-password"
+                />
+              </label>
+
+              <label class="field">
+                <span>Confirm passphrase</span>
+                <input
+                  id="create-confirm"
+                  type="password"
+                  placeholder="Repeat the passphrase"
+                  autocomplete="new-password"
+                />
+              </label>
+
+              <p id="create-warning" class="warning">
+                No passphrase means the private key is stored unencrypted on disk.
+              </p>
+
+              <button id="create-btn" class="button primary wide">
+                Create wallet
+              </button>
+              <button id="create-import-btn" class="button secondary wide">
+                Import an existing wallet backup
+              </button>
+
+              <p id="create-error" class="error"></p>
+            </div>
+
+            <div id="unlock-view" class="auth-view hidden">
+              <h2>Unlock existing wallet</h2>
+              <p class="muted" id="unlock-copy">
+                Enter the passphrase for the wallet stored on this device.
+              </p>
+
+              <label class="field">
+                <span>Passphrase</span>
+                <input
+                  id="unlock-passphrase"
+                  type="password"
+                  placeholder="Wallet passphrase"
+                  autocomplete="current-password"
+                />
+              </label>
+
+              <button id="unlock-btn" class="button primary wide">
+                Unlock wallet
+              </button>
+
+              <p id="unlock-error" class="error"></p>
+            </div>
+
+            <p id="data-dir" class="fineprint"></p>
+          </div>
+        </section>
+
+        <section id="wallet-view" class="wallet-view hidden">
+          <div class="hero-grid">
+            <article class="hero-card">
+              <span class="eyebrow">Total balance</span>
+              <div class="balance">
+                <span id="balance">0</span>
+                <span class="unit">PXL</span>
+              </div>
+              <div class="balance-meta">
+                <div>
+                  <span>Available</span>
+                  <strong id="available">0</strong>
+                </div>
+                <div>
+                  <span>Pending</span>
+                  <strong id="pending">0</strong>
+                </div>
+              </div>
+              <div class="address-row">
+                <div>
+                  <span class="eyebrow">Your address</span>
+                  <code id="address">—</code>
+                </div>
+                <button id="copy-btn" class="button tiny">Copy</button>
+              </div>
+            </article>
+
+            <article class="stat-card">
+              <span class="eyebrow">Connected node</span>
+              <strong id="node-address">localhost:3000</strong>
+              <span id="connection-detail" class="muted">Connecting…</span>
+              <div class="network-dot" id="network-dot"></div>
+            </article>
+          </div>
+
+          <div class="content-grid">
+            <article class="card">
+              <h3>Send PXL</h3>
+              <p class="muted">Transactions are signed locally on this machine.</p>
+
+              <label class="field">
+                <span>Recipient</span>
+                <input id="receiver" placeholder="0x…" spellcheck="false" />
+              </label>
+
+              <div class="two-col">
+                <label class="field">
+                  <span>Amount</span>
+                  <input id="amount" type="number" min="1" step="1" placeholder="10" />
+                </label>
+                <label class="field">
+                  <span>Fee</span>
+                  <input id="fee" type="number" min="1" step="1" value="1" />
+                </label>
+              </div>
+
+              <button id="send-btn" class="button primary wide">Send transaction</button>
+              <p id="send-result" class="fineprint"></p>
+            </article>
+
+            <article class="card">
+              <h3>Transaction status</h3>
+              <p class="muted">Check a hash against the mempool and chain.</p>
+
+              <label class="field">
+                <span>Transaction hash</span>
+                <input id="tx-hash" placeholder="0x…" spellcheck="false" />
+              </label>
+
+              <button id="status-btn" class="button secondary wide">Check status</button>
+              <div id="status-pill" class="status-pill hidden"></div>
+            </article>
+
+            <article class="card wide">
+              <h3>Connection settings</h3>
+              <p class="muted">
+                Point the wallet at your local node. Tokens require a TLS CA.
+              </p>
+
+              <div class="two-col">
+                <label class="field">
+                  <span>Node address</span>
+                  <input id="node-input" placeholder="localhost:3000" />
+                </label>
+                <label class="field">
+                  <span>TLS CA path</span>
+                  <input id="tls-ca" placeholder="Optional cert.pem" spellcheck="false" />
+                </label>
+              </div>
+
+              <div class="two-col">
+                <label class="field">
+                  <span>TLS server name</span>
+                  <input id="tls-server-name" placeholder="Optional" spellcheck="false" />
+                </label>
+                <label class="field">
+                  <span>Bearer token</span>
+                  <input id="token" type="password" placeholder="Leave blank to keep current" />
+                </label>
+              </div>
+
+              <label class="checkbox">
+                <input id="clear-token" type="checkbox" />
+                <span>Clear saved token</span>
+              </label>
+
+              <div class="button-row">
+                <button id="save-settings" class="button primary">Save &amp; reconnect</button>
+                <button id="export-btn" class="button secondary">Export wallet</button>
+              </div>
+              <p id="settings-result" class="fineprint"></p>
+            </article>
+
+            <article class="card wide activity-card">
+              <div class="card-head">
+                <div>
+                  <h3>Activity</h3>
+                  <p class="muted">
+                    Confirmed and pending transactions for this wallet.
+                  </p>
+                </div>
+                <button id="history-refresh" class="button tiny">Refresh</button>
+              </div>
+
+              <div class="table-wrap">
+                <table class="activity-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Amount</th>
+                      <th>Fee</th>
+                      <th>Counterparty</th>
+                      <th>Status</th>
+                      <th>Time</th>
+                      <th>Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody id="history-body"></tbody>
+                </table>
+                <p id="history-empty" class="empty hidden">
+                  No transactions yet. Mine or receive PXL to populate this list.
+                </p>
+              </div>
+              <p id="history-total" class="fineprint"></p>
+            </article>
+          </div>
+
+          <p id="wallet-path" class="fineprint footer-note"></p>
+        </section>
+      </main>
+
+      <div id="toast" class="toast hidden"></div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

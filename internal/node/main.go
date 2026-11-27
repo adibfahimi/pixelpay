@@ -605,3 +605,115 @@ func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.Ac
 		Available: available,
 	}, nil
 }
+
+func accountTxFor(tx *pb.Tx, block *pb.Block, height int64, pending bool, address string) *pb.AccountTx {
+	from := blockchain.NormalizeAddress(tx.FromAddress)
+	to := blockchain.NormalizeAddress(tx.ToAddress)
+	address = blockchain.NormalizeAddress(address)
+
+	direction := ""
+
+	switch {
+	case blockchain.IsCoinbaseTx(tx):
+		if to != address {
+			return nil
+		}
+		direction = "mined"
+	case from == address && to == address:
+		direction = "self"
+	case from == address:
+		direction = "sent"
+	case to == address:
+		direction = "received"
+	default:
+		return nil
+	}
+
+	entry := &pb.AccountTx{
+		Hash:        tx.Hash,
+		FromAddress: tx.FromAddress,
+		ToAddress:   tx.ToAddress,
+		Amount:      tx.Amount,
+		Fee:         tx.Fee,
+		Timestamp:   tx.Timestamp,
+		Direction:   direction,
+		Pending:     pending,
+	}
+
+	if block != nil {
+		entry.BlockHash = block.Hash
+		entry.BlockHeight = height
+	}
+
+	return entry
+}
+
+func (s *server) ListAccountTransactions(ctx context.Context, req *pb.AccountTxRequest) (*pb.AccountTxResponse, error) {
+	if req == nil || !blockchain.IsValidAddress(req.Address) {
+		return nil, status.Error(codes.InvalidArgument, "invalid address")
+	}
+
+	limit := int(req.Limit)
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	offset := int(req.Offset)
+	if offset < 0 {
+		offset = 0
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entries := make([]*pb.AccountTx, 0)
+
+	for height := len(s.chain) - 1; height >= 0; height-- {
+		block := s.chain[height]
+
+		for _, tx := range block.Txs {
+			if entry := accountTxFor(tx, block, int64(height), false, req.Address); entry != nil {
+				entries = append(entries, entry)
+			}
+		}
+	}
+
+	for i := len(s.pendingBlock.Txs) - 1; i >= 0; i-- {
+		if entry := accountTxFor(s.pendingBlock.Txs[i], nil, 0, true, req.Address); entry != nil {
+			entries = append(entries, entry)
+		}
+	}
+
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Pending != entries[j].Pending {
+			return entries[i].Pending
+		}
+		if entries[i].Timestamp != entries[j].Timestamp {
+			return entries[i].Timestamp > entries[j].Timestamp
+		}
+		if entries[i].BlockHeight != entries[j].BlockHeight {
+			return entries[i].BlockHeight > entries[j].BlockHeight
+		}
+
+		return entries[i].Hash < entries[j].Hash
+	})
+
+	total := len(entries)
+
+	if offset >= total {
+		entries = nil
+	} else {
+		entries = entries[offset:]
+		if len(entries) > limit {
+			entries = entries[:limit]
+		}
+	}
+
+	return &pb.AccountTxResponse{
+		Transactions: entries,
+		Total:        int32(total),
+	}, nil
+}

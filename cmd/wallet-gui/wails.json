@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "PixelPay Wallet",
+  "outputfilename": "pixelpay-wallet-gui",
+  "frontend:install": "echo 'No frontend dependencies required'",
+  "frontend:build": "echo 'Using prebuilt frontend/dist assets'",
+  "frontend:dev:watcher": "echo 'No dev watcher configured'",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "PixelPay",
+    "email": ""
+  },
+  "info": {
+    "companyName": "PixelPay",
+    "productName": "PixelPay Wallet",
+    "productVersion": "0.1.0",
+    "copyright": "",
+    "comments": "Desktop wallet for the PixelPay blockchain"
+  }
+}

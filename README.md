@@ -9,6 +9,7 @@ Node · Wallet · Miner · Proof of Work · Fees · Persistence · TLS · Peer G
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![gRPC](https://img.shields.io/badge/gRPC-1.85-244c5a?logo=grpc&logoColor=white)](https://grpc.io)
 [![BoltDB](https://img.shields.io/badge/Storage-BoltDB-1f6feb)](https://github.com/etcd-io/bbolt)
+[![Wails](https://img.shields.io/badge/Desktop-Wails-DF0000?logo=wails&logoColor=white)](https://wails.io)
 [![Status](https://img.shields.io/badge/status-active-brightgreen)](#roadmap)
 
 [Quick Start](#quick-start) · [Architecture](#architecture) · [CLI Reference](#cli-reference) · [gRPC API](#grpc-api) · [Security](#security-model--limitations)
@@ -58,6 +59,8 @@ learning how the pieces fit together.
   validated again on startup.
 - **Peer networking**: repeatable `-peer` flags, transaction/block gossip,
   longest-chain sync, and deterministic equal-height fork resolution.
+- **Desktop wallet**: a Wails GUI for creating/unlocking wallets, balances,
+  sending, transaction status, history, encrypted backups, and connection settings.
 - **Operational guardrails**: loopback-only default, TLS + bearer-token auth for
   public listening, per-IP rate limiting, message-size caps, and transaction
   expiry.
@@ -219,6 +222,56 @@ the future, or pays less than the 1 PXL minimum fee.
 - Blocks from peers are accepted even if their transactions are not in the local
   mempool; invalid pending transactions are pruned afterward.
 
+## Desktop Wallet
+
+A Wails desktop wallet lives in `cmd/wallet-gui`. It reuses the same Go wallet,
+gRPC client, and signing code as the CLI.
+
+### Build
+
+Install the Wails CLI once:
+
+```bash
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+
+Then build the app:
+
+```bash
+make build-gui
+```
+
+The output appears under `cmd/wallet-gui/build/bin` (on macOS:
+`PixelPay Wallet.app`). Launch it from Finder or with:
+
+```bash
+open "cmd/wallet-gui/build/bin/PixelPay Wallet.app"
+```
+
+The GUI uses prebuilt frontend assets, so no npm install is required.
+
+### Features
+
+- Create a new wallet, or unlock an existing one
+- Optional Argon2id + AES-256-GCM wallet encryption
+- Copy address, view balance, available balance, and pending funds
+- Send transactions with a configurable fee
+- Check transaction status by hash
+- Activity history for sent, received, mined, and pending transactions
+- Import and export wallet backups
+- Configure node address, TLS CA, and bearer token
+- Lock the wallet without closing the app
+
+### GUI data directory
+
+The GUI keeps its wallet and settings separate from the CLI:
+
+| OS | Path |
+|---|---|
+| macOS | `~/Library/Application Support/PixelPay/` |
+| Linux | `~/.config/PixelPay/` |
+| Windows | `%AppData%\PixelPay\` |
+
 ## CLI Reference
 
 ### Node
@@ -257,6 +310,9 @@ the future, or pays less than the 1 PXL minimum fee.
 | `-balance` | Print the address, on-chain balance, available balance, and pending amount. |
 | `-send` | Build, sign, and submit a transaction. |
 | `-status <hash>` | Check whether a transaction is pending, confirmed, or unknown. |
+| `-history` | Print confirmed and pending transaction history for the wallet. |
+| `-limit` | Number of history entries to return (default `50`, max `200`). |
+| `-offset` | History pagination offset (default `0`). |
 | `-export <file>` | Back up `wallet.json` to a new file. |
 | `-import <file>` | Import a wallet file. Refuses to overwrite an existing wallet. |
 | `-receiver` | Recipient address for `-send`. |
@@ -275,6 +331,8 @@ Examples:
 ./pixelpay-wallet -balance
 ./pixelpay-wallet -send -receiver <address> -amount 10 -fee 2
 ./pixelpay-wallet -status <tx-hash>
+./pixelpay-wallet -history
+./pixelpay-wallet -history -limit 20 -offset 20
 ./pixelpay-wallet -export wallet-backup.json
 ./pixelpay-wallet -import wallet-backup.json
 ```
@@ -449,6 +507,7 @@ The service is defined in [`api/api.proto`](api/api.proto).
 ├── cmd/
 │   ├── node/               Node entrypoint and flags
 │   ├── wallet/             Wallet CLI entrypoint
+│   ├── wallet-gui/         Wails desktop wallet + frontend assets
 │   └── miner/              Miner CLI entrypoint
 ├── internal/
 │   ├── blockchain/         Hashing, Merkle roots, validation, proof of work
@@ -457,7 +516,8 @@ The service is defined in [`api/api.proto`](api/api.proto).
 │   ├── miner/              Solo mining loop
 │   ├── node/               gRPC server, BoltDB store, peers, auth, rate limits
 │   ├── secret/             Secure 0600 secret-file reader
-│   └── wallet/             Key management, encryption, signing
+│   ├── wallet/             Key management, encryption, signing
+│   └── walletclient/       Shared send/status/history client logic
 ├── Makefile
 ├── Dockerfile
 └── README.md
@@ -465,10 +525,16 @@ The service is defined in [`api/api.proto`](api/api.proto).
 
 ## Development
 
-Build everything into `bin/`:
+Build the CLI tools into `bin/`:
 
 ```bash
 make build
+```
+
+Build the desktop app:
+
+```bash
+make build-gui
 ```
 
 Run the full verification suite:
@@ -523,8 +589,8 @@ protoc --go_out=. --go_opt=paths=source_relative \
 - [x] Fee market and mempool priority
 - [x] TLS, token auth, rate limiting, and secret files
 - [x] Wallet encryption, backup/restore, and transaction status
+- [x] Wails desktop wallet with transaction history
 - [x] Peer gossip and fork choice
-- [ ] GUI wallet
 - [ ] Peer TLS/mTLS
 - [ ] Pool mining
 - [ ] Block explorer

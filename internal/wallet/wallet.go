@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	walletFile     = "./wallet.json"
+	walletFile     = "wallet.json"
 	walletFileMode = 0o600
 	passphraseEnv  = "PIXELPAY_WALLET_PASSPHRASE"
 	walletLockFile = ".wallet.lock"
@@ -33,6 +34,22 @@ const (
 	keyLength  = 32
 	saltLength = 16
 )
+
+var walletDir = "."
+
+// SetDirectory changes the directory used for wallet.json and its lock file.
+// It must be called before loading or saving a wallet.
+func SetDirectory(dir string) {
+	walletDir = dir
+}
+
+func walletPath() string {
+	return filepath.Join(walletDir, walletFile)
+}
+
+func walletLockPath() string {
+	return filepath.Join(walletDir, walletLockFile)
+}
 
 type Wallet struct {
 	PrivateKey          string `json:"privateKey,omitempty"`
@@ -48,7 +65,7 @@ func acquireWalletLock(timeout time.Duration) (*os.File, error) {
 	deadline := time.Now().Add(timeout)
 
 	for {
-		lock, err := os.OpenFile(walletLockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		lock, err := os.OpenFile(walletLockPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			return lock, nil
 		}
@@ -57,8 +74,8 @@ func acquireWalletLock(timeout time.Duration) (*os.File, error) {
 			return nil, fmt.Errorf("create wallet lock: %w", err)
 		}
 
-		if info, statErr := os.Stat(walletLockFile); statErr == nil && time.Since(info.ModTime()) > walletLockStale {
-			os.Remove(walletLockFile)
+		if info, statErr := os.Stat(walletLockPath()); statErr == nil && time.Since(info.ModTime()) > walletLockStale {
+			os.Remove(walletLockPath())
 			continue
 		}
 
@@ -72,7 +89,7 @@ func acquireWalletLock(timeout time.Duration) (*os.File, error) {
 
 func releaseWalletLock(lock *os.File) {
 	lock.Close()
-	os.Remove(walletLockFile)
+	os.Remove(walletLockPath())
 }
 
 func withWalletLock(fn func() error) error {
@@ -120,6 +137,17 @@ func LoadWallet(nodeAddress string) Wallet {
 }
 
 func LoadWalletWithPassphrase(nodeAddress string, passphrase string) Wallet {
+	w, err := LoadWalletE(nodeAddress, passphrase)
+	if err != nil {
+		log.Fatalf("failed to load wallet: %s", err)
+	}
+
+	return w
+}
+
+// LoadWalletE loads or creates a wallet and returns an error instead of
+// terminating the process. This is used by the desktop GUI.
+func LoadWalletE(nodeAddress string, passphrase string) (Wallet, error) {
 	var w Wallet
 
 	err := withWalletLock(func() error {
@@ -128,14 +156,98 @@ func LoadWalletWithPassphrase(nodeAddress string, passphrase string) Wallet {
 		return loadErr
 	})
 	if err != nil {
-		log.Fatalf("failed to load wallet: %s", err)
+		return Wallet{}, err
 	}
 
-	return w
+	return w, nil
+}
+
+// CreateWalletE creates a brand-new wallet and refuses to overwrite an
+// existing one.
+func CreateWalletE(nodeAddress string, passphrase string) (Wallet, error) {
+	var w Wallet
+
+	err := withWalletLock(func() error {
+		if Exists() {
+			return fmt.Errorf("a wallet already exists in %s", walletPath())
+		}
+
+		var createErr error
+		w, createErr = generateWallet(nodeAddress, passphrase)
+
+		return createErr
+	})
+	if err != nil {
+		return Wallet{}, err
+	}
+
+	return w, nil
+}
+
+// OpenWalletE opens an existing wallet. It never creates a new wallet.
+func OpenWalletE(nodeAddress string, passphrase string) (Wallet, error) {
+	var w Wallet
+
+	err := withWalletLock(func() error {
+		if !Exists() {
+			return fmt.Errorf("no wallet found in %s", walletPath())
+		}
+
+		var loadErr error
+		w, loadErr = loadWallet(nodeAddress, passphrase)
+
+		return loadErr
+	})
+	if err != nil {
+		return Wallet{}, err
+	}
+
+	return w, nil
+}
+
+// IsEncrypted reports whether the wallet file contains an encrypted private
+// key. It returns false when no wallet exists.
+func IsEncrypted() (bool, error) {
+	data, err := os.ReadFile(walletPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	var stored struct {
+		EncryptedPrivateKey string `json:"encryptedPrivateKey"`
+	}
+
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return false, err
+	}
+
+	return stored.EncryptedPrivateKey != "", nil
+}
+
+// Exists reports whether a wallet file is already present in the current
+// directory.
+func Exists() bool {
+	_, err := os.Stat(walletPath())
+
+	return err == nil
+}
+
+// Path returns the absolute path of the wallet file.
+func Path() string {
+	path, err := filepath.Abs(walletPath())
+	if err != nil {
+		return walletPath()
+	}
+
+	return path
 }
 
 func loadWallet(nodeAddress string, passphrase string) (Wallet, error) {
-	info, err := os.Lstat(walletFile)
+	info, err := os.Lstat(walletPath())
 
 	if os.IsNotExist(err) {
 		return generateWallet(nodeAddress, passphrase)
@@ -146,22 +258,22 @@ func loadWallet(nodeAddress string, passphrase string) (Wallet, error) {
 	}
 
 	if info.Mode()&os.ModeSymlink != 0 {
-		return Wallet{}, fmt.Errorf("wallet file %s must not be a symlink", walletFile)
+		return Wallet{}, fmt.Errorf("wallet file %s must not be a symlink", walletPath())
 	}
 
 	if !info.Mode().IsRegular() {
-		return Wallet{}, fmt.Errorf("wallet file %s is not a regular file", walletFile)
+		return Wallet{}, fmt.Errorf("wallet file %s is not a regular file", walletPath())
 	}
 
 	if info.Mode().Perm()&0o077 != 0 {
-		log.Printf("wallet file %s is readable by other users, fixing permissions", walletFile)
+		log.Printf("wallet file %s is readable by other users, fixing permissions", walletPath())
 
-		if err := os.Chmod(walletFile, walletFileMode); err != nil {
+		if err := os.Chmod(walletPath(), walletFileMode); err != nil {
 			return Wallet{}, fmt.Errorf("secure wallet file: %w", err)
 		}
 	}
 
-	data, err := os.ReadFile(walletFile)
+	data, err := os.ReadFile(walletPath())
 	if err != nil {
 		return Wallet{}, fmt.Errorf("read wallet file: %w", err)
 	}
@@ -242,7 +354,7 @@ func (w *Wallet) SaveWallet() {
 // ExportWallet copies the current wallet file to destination without
 // overwriting an existing file. The exported file keeps owner-only permissions.
 func ExportWallet(destination string) error {
-	source, err := os.Open(walletFile)
+	source, err := os.Open(walletPath())
 	if err != nil {
 		return fmt.Errorf("open wallet file: %w", err)
 	}
@@ -311,7 +423,7 @@ func importWalletWithPassphrase(source string, passphrase string) error {
 		return fmt.Errorf("validate import file: %w", err)
 	}
 
-	target, err := os.OpenFile(walletFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, walletFileMode)
+	target, err := os.OpenFile(walletPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, walletFileMode)
 	if err != nil {
 		return fmt.Errorf("create wallet file: %w", err)
 	}
@@ -319,7 +431,7 @@ func importWalletWithPassphrase(source string, passphrase string) error {
 	importedFile := false
 	defer func() {
 		if !importedFile {
-			os.Remove(walletFile)
+			os.Remove(walletPath())
 		}
 	}()
 
@@ -454,7 +566,7 @@ func decryptPrivateKey(encrypted string, salt string, nonce string, passphrase s
 }
 
 func writeWalletFile(data []byte) error {
-	file, err := os.CreateTemp(".", ".wallet-*.tmp")
+	file, err := os.CreateTemp(walletDir, ".wallet-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary wallet file: %w", err)
 	}
@@ -487,7 +599,7 @@ func writeWalletFile(data []byte) error {
 		return fmt.Errorf("close wallet file: %w", err)
 	}
 
-	if err := os.Rename(name, walletFile); err != nil {
+	if err := os.Rename(name, walletPath()); err != nil {
 		return fmt.Errorf("replace wallet file: %w", err)
 	}
 

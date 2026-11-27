@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"text/tabwriter"
+	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/internal/blockchain"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
 	"github.com/adibfahimi/pixelpay/internal/config"
 	"github.com/adibfahimi/pixelpay/internal/secret"
 	"github.com/adibfahimi/pixelpay/internal/wallet"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"github.com/adibfahimi/pixelpay/internal/walletclient"
 )
 
 // pendingOutgoing returns the total amount this address has sent in the
@@ -28,93 +28,53 @@ func normalizeNodeAddress(address string) string {
 	return address
 }
 
-func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, fee int64, receiver string) (string, error) {
-	if amount <= 0 {
-		return "", fmt.Errorf("amount must be greater than zero")
+func printHistory(response *pb.AccountTxResponse) {
+	if len(response.Transactions) == 0 {
+		fmt.Println("No transactions found.")
+		return
 	}
 
-	if fee < config.MinTxFee {
-		return "", fmt.Errorf("fee must be at least %d", config.MinTxFee)
-	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "TYPE\tAMOUNT\tFEE\tCOUNTERPARTY\tSTATUS\tTIME\tHASH")
 
-	if !blockchain.IsValidAddress(receiver) {
-		return "", fmt.Errorf("invalid receiver address")
-	}
+	for _, tx := range response.Transactions {
+		counterparty := tx.ToAddress
 
-	if amount+fee > w.Balance {
-		return "", fmt.Errorf("you don't have enough balance (available: %d)", w.Balance)
-	}
-
-	tx := pb.Tx{
-		FromAddress: w.Address,
-		ToAddress:   receiver,
-		Signature:   "",
-		Hash:        "",
-		Amount:      amount,
-		Fee:         fee,
-		Timestamp:   blockchain.NowTimestamp(),
-		Nonce:       blockchain.NewNonce(),
-	}
-
-	tx.Hash = blockchain.CalculateTxHash(&tx)
-
-	if err := w.SignTx(&tx); err != nil {
-		return "", fmt.Errorf("an error occurred while signing tx: %w", err)
-	}
-
-	res, err := client.SendTx(ctx, &tx)
-	if err != nil {
-		return "", fmt.Errorf("an error occurred while sending tx: %w", err)
-	}
-
-	if res.Status != pb.TxResponse_PENDING {
-		return "", fmt.Errorf("transaction failed: %s", res.TxHash)
-	}
-
-	return res.TxHash, nil
-}
-
-func transactionStatus(ctx context.Context, client pb.BlockchainServiceClient, hash string) (string, error) {
-	if hash == "" {
-		return "", fmt.Errorf("transaction hash is required")
-	}
-
-	_, err := client.GetTxByHash(ctx, &pb.HashRequest{Hash: hash})
-	if err == nil {
-		return "confirmed", nil
-	}
-
-	if status.Code(err) != codes.NotFound {
-		return "", fmt.Errorf("an error occurred while checking transaction: %w", err)
-	}
-
-	res, err := client.GetBlockToMine(ctx, &pb.Empty{})
-	if err != nil {
-		if status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.NotFound {
-			return "not found", nil
+		switch tx.Direction {
+		case "received":
+			counterparty = tx.FromAddress
+		case "mined":
+			counterparty = "mining reward"
+		case "self":
+			counterparty = "self"
 		}
 
-		return "", fmt.Errorf("an error occurred while checking pending transactions: %w", err)
-	}
-
-	if res.Block != nil {
-		for _, tx := range res.Block.Txs {
-			if strings.EqualFold(tx.Hash, hash) {
-				return "pending", nil
-			}
+		status := "confirmed"
+		if tx.Pending {
+			status = "pending"
+		} else if tx.BlockHeight > 0 {
+			status = fmt.Sprintf("confirmed (block %d)", tx.BlockHeight)
 		}
+
+		when := time.Unix(0, tx.Timestamp).Format("2006-01-02 15:04:05")
+		fmt.Fprintf(writer, "%s\t%d\t%d\t%s\t%s\t%s\t%s\n",
+			tx.Direction, tx.Amount, tx.Fee, counterparty, status, when, tx.Hash)
 	}
 
-	return "not found", nil
+	writer.Flush()
+	fmt.Printf("\n%d transaction(s)\n", response.Total)
 }
 
 func main() {
 	isSend := flag.Bool("send", false, "Send command")
 	isBalance := flag.Bool("balance", false, "balance command")
+	history := flag.Bool("history", false, "Show transaction history")
 	showAddress := flag.Bool("address", false, "Print the wallet address")
 	exportPath := flag.String("export", "", "Export the wallet to a file")
 	importPath := flag.String("import", "", "Import a wallet file")
 	statusHash := flag.String("status", "", "Check transaction status by hash")
+	limit := flag.Int("limit", 50, "History result limit")
+	offset := flag.Int("offset", 0, "History result offset")
 	receiver := flag.String("receiver", "", "Set receiver address")
 	amount := flag.Int64("amount", 0, "Set amount to send")
 	fee := flag.Int64("fee", config.MinTxFee, "Set transaction fee")
@@ -196,7 +156,7 @@ func main() {
 	ctx := context.Background()
 
 	if *statusHash != "" {
-		status, err := transactionStatus(ctx, client, *statusHash)
+		status, err := walletclient.Status(ctx, client, *statusHash)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
@@ -208,6 +168,18 @@ func main() {
 	}
 
 	w := wallet.LoadWalletWithPassphrase(address, passphrase)
+
+	if *history {
+		response, err := walletclient.History(ctx, client, w.Address, int32(*limit), int32(*offset))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		printHistory(response)
+
+		return
+	}
 
 	accountRes, err := client.GetAccount(ctx, &pb.AddressRequest{
 		Address: w.Address,
@@ -234,7 +206,7 @@ func main() {
 		sendWallet := w
 		sendWallet.Balance = available
 
-		txHash, err := SendTransaction(ctx, client, sendWallet, *amount, *fee, *receiver)
+		txHash, err := walletclient.Send(ctx, client, sendWallet, *amount, *fee, *receiver)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)

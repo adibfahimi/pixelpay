@@ -201,6 +201,71 @@ func TestWalletLockTimesOut(t *testing.T) {
 	}
 }
 
+func TestCreateAndOpenWalletE(t *testing.T) {
+	t.Chdir(t.TempDir())
+	SetDirectory(".")
+	t.Cleanup(func() { SetDirectory(".") })
+
+	if _, err := OpenWalletE("localhost:3000", ""); err == nil {
+		t.Fatal("expected opening a missing wallet to fail")
+	}
+
+	w, err := CreateWalletE("localhost:3000", "secret")
+	if err != nil {
+		t.Fatalf("failed to create wallet: %v", err)
+	}
+
+	encrypted, err := IsEncrypted()
+	if err != nil {
+		t.Fatalf("failed to inspect wallet: %v", err)
+	}
+
+	if !encrypted {
+		t.Fatal("expected the new wallet to be encrypted")
+	}
+
+	if _, err := CreateWalletE("localhost:3000", "secret"); err == nil {
+		t.Fatal("expected creating over an existing wallet to fail")
+	}
+
+	if _, err := OpenWalletE("localhost:3000", "wrong"); err == nil {
+		t.Fatal("expected the wrong passphrase to fail")
+	}
+
+	opened, err := OpenWalletE("localhost:3000", "secret")
+	if err != nil {
+		t.Fatalf("failed to open wallet: %v", err)
+	}
+
+	if opened.Address != w.Address {
+		t.Fatalf("opened address = %s, want %s", opened.Address, w.Address)
+	}
+}
+
+func TestWalletDirectoryIsConfigurable(t *testing.T) {
+	dir := t.TempDir()
+	SetDirectory(dir)
+	t.Cleanup(func() { SetDirectory(".") })
+
+	w, err := generateWallet("localhost:3000", "")
+	if err != nil {
+		t.Fatalf("failed to generate wallet: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "wallet.json")); err != nil {
+		t.Fatalf("wallet was not created in the configured directory: %v", err)
+	}
+
+	loaded, err := loadWallet("localhost:3000", "")
+	if err != nil {
+		t.Fatalf("failed to load wallet: %v", err)
+	}
+
+	if loaded.Address != w.Address {
+		t.Fatalf("loaded address = %s, want %s", loaded.Address, w.Address)
+	}
+}
+
 func TestEncryptedWalletRoundTrip(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(passphraseEnv, "")

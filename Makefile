@@ -1,7 +1,8 @@
 BIN_DIR := bin
 GO := go
+WAILS ?= $(shell go env GOPATH)/bin/wails
 
-.PHONY: all build build-node build-wallet build-miner test race vet fmt vuln clean run-node
+.PHONY: all build build-node build-wallet build-miner build-gui test race vet fmt vuln clean run-node
 
 all: build
 
@@ -15,6 +16,10 @@ build-wallet:
 
 build-miner:
 	$(GO) build -o $(BIN_DIR)/pixelpay-miner ./cmd/miner
+
+build-gui:
+	cd cmd/wallet-gui && $(WAILS) build -s -clean -o pixelpay-wallet-gui
+	@echo "GUI built in cmd/wallet-gui/build/bin"
 
 test:
 	$(GO) test ./...

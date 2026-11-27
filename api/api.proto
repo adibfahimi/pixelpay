@@ -14,6 +14,7 @@ service BlockchainService {
   rpc GetBalance(AddressRequest) returns (BalanceResponse) {}
   rpc GetAccount(AddressRequest) returns (AccountResponse) {}
   rpc SubmitBlock(Block) returns (SubmitBlockResponse) {}
+  rpc ListAccountTransactions(AccountTxRequest) returns (AccountTxResponse) {}
 }
 
 message Empty {}
@@ -52,6 +53,32 @@ message AccountResponse {
   // Pending outgoing amount from this address.
   int64 pending = 2;
   int64 available = 3;
+}
+
+message AccountTxRequest {
+  string address = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message AccountTx {
+  string hash = 1;
+  string from_address = 2;
+  string to_address = 3;
+  int64 amount = 4;
+  int64 fee = 5;
+  // Unix timestamp in nanoseconds.
+  int64 timestamp = 6;
+  string block_hash = 7;
+  int64 block_height = 8;
+  // "sent", "received", "mined", or "self".
+  string direction = 9;
+  bool pending = 10;
+}
+
+message AccountTxResponse {
+  repeated AccountTx transactions = 1;
+  int32 total = 2;
 }
 
 message HashRequest { string hash = 1; }

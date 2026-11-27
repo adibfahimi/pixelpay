@@ -1,4 +1,4 @@
-package main
+package walletclient
 
 import (
 	"context"
@@ -28,6 +28,9 @@ type fakeClient struct {
 
 	confirmed *pb.Tx
 	txErr     error
+
+	history    *pb.AccountTxResponse
+	historyErr error
 }
 
 func (f *fakeClient) SendTx(ctx context.Context, tx *pb.Tx, opts ...grpc.CallOption) (*pb.TxResponse, error) {
@@ -41,6 +44,14 @@ func (f *fakeClient) GetTxByHash(ctx context.Context, in *pb.HashRequest, opts .
 	}
 
 	return f.confirmed, nil
+}
+
+func (f *fakeClient) ListAccountTransactions(ctx context.Context, in *pb.AccountTxRequest, opts ...grpc.CallOption) (*pb.AccountTxResponse, error) {
+	if f.historyErr != nil {
+		return nil, f.historyErr
+	}
+
+	return f.history, nil
 }
 
 func (f *fakeClient) GetBlockToMine(ctx context.Context, in *pb.Empty, opts ...grpc.CallOption) (*pb.BlockToMineResponse, error) {
@@ -79,7 +90,7 @@ func TestSendTransactionSuccess(t *testing.T) {
 		},
 	}
 
-	txHash, err := SendTransaction(context.Background(), client, w, 10, config.MinTxFee, recipient)
+	txHash, err := Send(context.Background(), client, w, 10, config.MinTxFee, recipient)
 	if err != nil {
 		t.Fatalf("expected success, got: %v", err)
 	}
@@ -139,7 +150,7 @@ func TestSendTransactionReturnsNodeErrors(t *testing.T) {
 				err:      test.err,
 			}
 
-			_, err := SendTransaction(context.Background(), client, w, 10, config.MinTxFee, recipient)
+			_, err := Send(context.Background(), client, w, 10, config.MinTxFee, recipient)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -156,7 +167,7 @@ func TestTransactionStatus(t *testing.T) {
 	hash := "0xabc"
 
 	confirmed := &fakeClient{confirmed: &pb.Tx{Hash: hash}}
-	gotStatus, err := transactionStatus(ctx, confirmed, hash)
+	gotStatus, err := Status(ctx, confirmed, hash)
 	if err != nil || gotStatus != "confirmed" {
 		t.Fatalf("confirmed status = %q, err = %v", gotStatus, err)
 	}
@@ -166,13 +177,13 @@ func TestTransactionStatus(t *testing.T) {
 		txErr:        status.Error(codes.NotFound, "not found"),
 		pendingBlock: &pb.Block{Txs: []*pb.Tx{pendingTx}},
 	}
-	gotStatus, err = transactionStatus(ctx, pending, "0x"+"ab"+"c")
+	gotStatus, err = Status(ctx, pending, "0x"+"ab"+"c")
 	if err != nil || gotStatus != "pending" {
 		t.Fatalf("pending status = %q, err = %v", gotStatus, err)
 	}
 
 	missing := &fakeClient{txErr: status.Error(codes.NotFound, "not found")}
-	gotStatus, err = transactionStatus(ctx, missing, hash)
+	gotStatus, err = Status(ctx, missing, hash)
 	if err != nil || gotStatus != "not found" {
 		t.Fatalf("missing status = %q, err = %v", gotStatus, err)
 	}
@@ -181,13 +192,13 @@ func TestTransactionStatus(t *testing.T) {
 		txErr:      status.Error(codes.NotFound, "not found"),
 		pendingErr: status.Error(codes.FailedPrecondition, "no transactions"),
 	}
-	gotStatus, err = transactionStatus(ctx, emptyPool, hash)
+	gotStatus, err = Status(ctx, emptyPool, hash)
 	if err != nil || gotStatus != "not found" {
 		t.Fatalf("empty pool status = %q, err = %v", gotStatus, err)
 	}
 
 	broken := &fakeClient{txErr: status.Error(codes.Internal, "boom")}
-	if _, err := transactionStatus(ctx, broken, hash); err == nil {
+	if _, err := Status(ctx, broken, hash); err == nil {
 		t.Fatal("expected unexpected errors to be returned")
 	}
 }
@@ -196,28 +207,52 @@ func TestSendTransactionValidatesInput(t *testing.T) {
 	w, _ := testWallet(t)
 	_, recipient := testWallet(t)
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 0, config.MinTxFee, recipient); err == nil {
+	if _, err := Send(context.Background(), &fakeClient{}, w, 0, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected zero amount to be rejected")
 	}
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, -1, config.MinTxFee, recipient); err == nil {
+	if _, err := Send(context.Background(), &fakeClient{}, w, -1, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected negative amount to be rejected")
 	}
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 10, 0, recipient); err == nil {
+	if _, err := Send(context.Background(), &fakeClient{}, w, 10, 0, recipient); err == nil {
 		t.Fatal("expected zero fee to be rejected")
 	}
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 10, config.MinTxFee, "0x123"); err == nil {
+	if _, err := Send(context.Background(), &fakeClient{}, w, 10, config.MinTxFee, "0x123"); err == nil {
 		t.Fatal("expected invalid receiver to be rejected")
 	}
 
 	client := &fakeClient{}
-	if _, err := SendTransaction(context.Background(), client, w, w.Balance+1, config.MinTxFee, recipient); err == nil {
+	if _, err := Send(context.Background(), client, w, w.Balance+1, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected insufficient balance to be rejected")
 	}
 
 	if client.sent != nil {
 		t.Fatal("invalid transaction was sent to the node")
+	}
+}
+
+func TestHistory(t *testing.T) {
+	_, address := testWallet(t)
+
+	client := &fakeClient{
+		history: &pb.AccountTxResponse{
+			Transactions: []*pb.AccountTx{{Hash: "0xabc", Direction: "received", Amount: 10}},
+			Total:        1,
+		},
+	}
+
+	result, err := History(context.Background(), client, address, 10, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Total != 1 || len(result.Transactions) != 1 {
+		t.Fatalf("unexpected history: %+v", result)
+	}
+
+	if _, err := History(context.Background(), client, "0x123", 10, 0); err == nil {
+		t.Fatal("expected invalid address to be rejected")
 	}
 }
