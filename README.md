@@ -48,15 +48,16 @@ the build context.
 
 ## Chain data
 
-The node persists the chain and pending transactions in
-`pixelpay-chain.json` by default, and reloads it on startup. Use `-data` to
-choose another path:
+The node persists the chain and pending transactions in a BoltDB database
+called `pixelpay-chain.db` by default, and reloads it on startup. Use `-data`
+to choose another path:
 
 ```bash
-./pixelpay-node -data /var/lib/pixelpay/chain.json
+./pixelpay-node -data /var/lib/pixelpay/chain.db
 ```
 
-Pass `-data ""` to run with in-memory state only.
+Pass `-data ""` to run with in-memory state only. Chain files from older
+versions are not compatible; remove the old file when upgrading.
 
 ## Network security
 

@@ -4,6 +4,7 @@ wallet.json.tmp
 
 # chain data
 pixelpay-chain.json
+pixelpay-chain.db
 .chain-*.tmp
 
 # built binaries

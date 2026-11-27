@@ -13,6 +13,7 @@ import (
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
+	bolt "go.etcd.io/bbolt"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -30,6 +31,7 @@ type server struct {
 	miningReward     int64
 	minBlockInterval int64
 	chainFile        string
+	db               *bolt.DB
 }
 
 func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
@@ -244,7 +246,7 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 	copy(nextChain, s.chain)
 	nextChain[len(s.chain)] = req
 
-	if err := s.saveStateLocked(nextChain, nextPending); err != nil {
+	if err := s.persistBlockLocked(uint64(len(s.chain)), req, nextPending); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to persist block: %v", err)
 	}
 
@@ -339,7 +341,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 	nextPending := proto.Clone(s.pendingBlock).(*pb.Block)
 	nextPending.Txs = append(nextPending.Txs, req)
 
-	if err := s.saveStateLocked(s.chain, nextPending); err != nil {
+	if err := s.persistPendingLocked(nextPending); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to persist transaction: %v", err)
 	}
 
@@ -365,7 +367,7 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 }
 
 func main() {
-	chainFile := flag.String("data", "pixelpay-chain.json", "path to the chain data file")
+	chainFile := flag.String("data", "pixelpay-chain.db", "path to the chain database file")
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
 	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback listening without authentication")
 	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
@@ -397,6 +399,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load chain: %v", err)
 	}
+	defer s.Close()
 
 	lis, err := net.Listen("tcp", *listenAddress)
 	if err != nil {
