@@ -12,8 +12,43 @@ import (
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/adibfahimi/pixelpay/wallet/wallet"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
+
+// pendingOutgoing returns the total amount this address has sent in the
+// pending block. The node currently exposes the pending pool through
+// GetBlockToMine, so the wallet reuses it instead of maintaining a separate
+// local copy that could drift.
+func pendingOutgoing(ctx context.Context, client pb.BlockchainServiceClient, address string) (int64, error) {
+	res, err := client.GetBlockToMine(ctx, &pb.Empty{})
+	if err != nil {
+		if status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.NotFound {
+			return 0, nil
+		}
+
+		return 0, fmt.Errorf("an error occurred while getting pending transactions: %w", err)
+	}
+
+	if res.Block == nil {
+		return 0, nil
+	}
+
+	pending := int64(0)
+
+	for _, tx := range res.Block.Txs {
+		if utils.IsCoinbaseTx(tx) {
+			continue
+		}
+
+		if utils.AddressesEqual(tx.FromAddress, address) {
+			pending += tx.Amount
+		}
+	}
+
+	return pending, nil
+}
 
 func normalizeNodeAddress(address string) string {
 	address = strings.TrimPrefix(address, "http://")
@@ -32,7 +67,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 	}
 
 	if amount > w.Balance {
-		return "", fmt.Errorf("you don't have enough balance")
+		return "", fmt.Errorf("you don't have enough balance (available: %d)", w.Balance)
 	}
 
 	tx := pb.Tx{
@@ -94,10 +129,28 @@ func main() {
 
 	w.Balance = balanceRes.Balance
 
+	pending, err := pendingOutgoing(ctx, client, w.Address)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+
+	available := w.Balance - pending
+	if available < 0 {
+		available = 0
+	}
+
 	if *isBalance {
-		fmt.Printf("Your balance is: %d PXL\n", w.Balance)
+		if pending > 0 {
+			fmt.Printf("Your balance is: %d PXL (%d available, %d pending)\n", w.Balance, available, pending)
+		} else {
+			fmt.Printf("Your balance is: %d PXL\n", w.Balance)
+		}
 	} else if *isSend {
-		txHash, err := SendTransaction(ctx, client, w, *amount, *receiver)
+		sendWallet := w
+		sendWallet.Balance = available
+
+		txHash, err := SendTransaction(ctx, client, sendWallet, *amount, *receiver)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
