@@ -19,15 +19,18 @@ const (
 	MaxNonce = int64(math.MaxInt64)
 
 	// DefaultDifficulty is the number of leading zero bits required by the
-	// proof of work. It is intentionally low so the demo chain stays usable.
-	DefaultDifficulty = int64(4)
+	// proof of work.
+	DefaultDifficulty = int64(20)
 
 	// MaxDifficulty bounds the amount of work a block may require and keeps
 	// target calculations within the 256-bit hash space.
 	MaxDifficulty = int64(64)
 
-	// DefaultMiningReward is paid to the miner through the coinbase transaction.
+	// DefaultMiningReward is the initial block reward.
 	DefaultMiningReward = int64(50)
+
+	// RewardHalvingInterval is the number of blocks between reward halvings.
+	RewardHalvingInterval = int64(10_000)
 
 	// MaxPendingTxs limits the size of the transaction pool.
 	MaxPendingTxs = 1000
@@ -49,3 +52,24 @@ const (
 	// RateLimitBurst is the maximum burst of requests allowed per client IP.
 	RateLimitBurst = 200
 )
+
+// BlockReward returns the coinbase reward for a block at the given height.
+// The reward starts at initialReward and halves every RewardHalvingInterval
+// blocks until it reaches zero.
+func BlockReward(height int64, initialReward int64) int64 {
+	if height < 1 || initialReward <= 0 {
+		return 0
+	}
+
+	halvings := (height - 1) / RewardHalvingInterval
+	if halvings >= 63 {
+		return 0
+	}
+
+	reward := initialReward >> uint(halvings)
+	if reward < 1 {
+		return 0
+	}
+
+	return reward
+}

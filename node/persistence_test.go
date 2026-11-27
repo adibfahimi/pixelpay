@@ -13,7 +13,7 @@ func TestPersistenceRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	chainFile := filepath.Join(t.TempDir(), "chain.json")
 
-	s, err := newServer(chainFile)
+	s, err := newServerWithDifficulty(chainFile, 1)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestPersistenceRejectsCorruptFile(t *testing.T) {
 func TestPersistenceRejectsTamperedBlock(t *testing.T) {
 	chainFile := filepath.Join(t.TempDir(), "chain.json")
 
-	s, err := newServer(chainFile)
+	s, err := newServerWithDifficulty(chainFile, 1)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}

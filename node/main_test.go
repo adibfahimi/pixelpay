@@ -20,7 +20,7 @@ import (
 func newTestServer(t *testing.T) *server {
 	t.Helper()
 
-	s, err := newServer(filepath.Join(t.TempDir(), "chain.json"))
+	s, err := newServerWithDifficulty(filepath.Join(t.TempDir(), "chain.json"), 1)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/adibfahimi/pixelpay/utils"
 )
 
-const stateVersion = 2
+const stateVersion = 3
 
 type persistentState struct {
 	Version      int         `json:"version"`
@@ -23,8 +23,16 @@ type persistentState struct {
 }
 
 func newServer(chainFile string) (*server, error) {
+	return newServerWithDifficulty(chainFile, config.DefaultDifficulty)
+}
+
+func newServerWithDifficulty(chainFile string, difficulty int64) (*server, error) {
+	if difficulty < 1 || difficulty > config.MaxDifficulty {
+		return nil, fmt.Errorf("invalid difficulty %d", difficulty)
+	}
+
 	s := &server{
-		difficulty:       config.DefaultDifficulty,
+		difficulty:       difficulty,
 		miningReward:     config.DefaultMiningReward,
 		minBlockInterval: config.MinBlockInterval,
 		chainFile:        chainFile,
@@ -167,8 +175,9 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 					return fmt.Errorf("block %d: multiple coinbase transactions", i)
 				}
 
-				if tx.Amount != miningReward {
-					return fmt.Errorf("block %d: coinbase amount is %d, want %d", i, tx.Amount, miningReward)
+				expectedReward := config.BlockReward(int64(i), miningReward)
+				if tx.Amount != expectedReward {
+					return fmt.Errorf("block %d: coinbase amount is %d, want %d", i, tx.Amount, expectedReward)
 				}
 
 				balances[to] += tx.Amount

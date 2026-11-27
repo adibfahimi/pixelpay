@@ -101,8 +101,9 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 				return fmt.Errorf("multiple coinbase transactions")
 			}
 
-			if tx.Amount != s.miningReward {
-				return fmt.Errorf("invalid coinbase amount: got %d, want %d", tx.Amount, s.miningReward)
+			expectedReward := config.BlockReward(int64(len(s.chain)), s.miningReward)
+			if tx.Amount != expectedReward {
+				return fmt.Errorf("invalid coinbase amount: got %d, want %d", tx.Amount, expectedReward)
 			}
 
 			balances[to] = balanceOf(to) + tx.Amount
@@ -280,7 +281,7 @@ func (s *server) GetBlockToMine(ctx context.Context, req *pb.Empty) (*pb.BlockTo
 
 	return &pb.BlockToMineResponse{
 		Block:  proto.Clone(s.pendingBlock).(*pb.Block),
-		Reward: s.miningReward,
+		Reward: config.BlockReward(int64(len(s.chain)), s.miningReward),
 	}, nil
 }
 
@@ -366,6 +367,7 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 func main() {
 	chainFile := flag.String("data", "pixelpay-chain.json", "path to the chain data file")
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
+	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
 	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
 	authToken := flag.String("auth-token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token required from clients")
@@ -382,7 +384,7 @@ func main() {
 		log.Fatal("auth token requires TLS; set -tls-cert and -tls-key")
 	}
 
-	s, err := newServer(*chainFile)
+	s, err := newServerWithDifficulty(*chainFile, *difficulty)
 	if err != nil {
 		log.Fatalf("failed to load chain: %v", err)
 	}
