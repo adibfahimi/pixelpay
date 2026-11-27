@@ -1,0 +1,8 @@
+.git
+.gitignore
+wallet.json
+wallet.json.tmp
+pixelpay-node
+pixelpay-wallet
+pixelpay-miner
+*.md

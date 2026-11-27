@@ -1,0 +1,8 @@
+# wallet keys must never be committed
+wallet.json
+wallet.json.tmp
+
+# built binaries
+pixelpay-node
+pixelpay-wallet
+pixelpay-miner

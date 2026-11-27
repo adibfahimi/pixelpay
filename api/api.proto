@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package blockchain;
 
-option go_package = "github.com/adibfahimi/pixelpay/api/blockchain";
+option go_package = "github.com/adibfahimi/pixelpay/api;blockchain";
 
 service BlockchainService {
   rpc GetAllBlocks(Empty) returns (BlocksResponse) {}
