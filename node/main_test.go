@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,6 +240,61 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 
 	_, err = s.AddBlock(ctx, wrongDifficulty)
 	requireCode(t, err, codes.InvalidArgument)
+}
+
+func TestAddressCaseIsCaseInsensitive(t *testing.T) {
+	ctx := context.Background()
+
+	s := newServer()
+	s.difficulty = 1
+	s.pendingBlock.Difficulty = 1
+
+	aKey, aAddress := testKey(t)
+	bKey, bAddress := testKey(t)
+
+	aUpper := "0x" + strings.ToUpper(aAddress[2:])
+	bLower := "0x" + strings.ToLower(bAddress[2:])
+	bUpper := "0x" + strings.ToUpper(bAddress[2:])
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, aAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	send := testSignedTx(t, aKey, aAddress, bLower, 10)
+	if _, err := s.SendTx(ctx, send); err != nil {
+		t.Fatalf("failed to send tx to lowercase address: %v", err)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, aAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	for _, address := range []string{bAddress, bLower, bUpper} {
+		if balance := mustBalance(t, s, address); balance != 10 {
+			t.Fatalf("balance for %s = %d, want 10", address, balance)
+		}
+	}
+
+	spend := testSignedTx(t, bKey, bLower, aUpper, 4)
+	if _, err := s.SendTx(ctx, spend); err != nil {
+		t.Fatalf("failed to spend from lowercase address: %v", err)
+	}
+
+	block = mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, aAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	for _, address := range []string{bAddress, bLower, bUpper} {
+		if balance := mustBalance(t, s, address); balance != 6 {
+			t.Fatalf("balance for %s = %d, want 6", address, balance)
+		}
+	}
+
+	for _, address := range []string{aAddress, aUpper, strings.ToLower(aAddress)} {
+		if balance := mustBalance(t, s, address); balance != 144 {
+			t.Fatalf("balance for %s = %d, want 144", address, balance)
+		}
+	}
 }
 
 func TestGetBlockToMineReturnsCopy(t *testing.T) {

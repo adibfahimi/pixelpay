@@ -70,11 +70,11 @@ func (s *server) balanceLocked(address string) int64 {
 
 	for _, block := range s.chain {
 		for _, tx := range block.Txs {
-			if tx.FromAddress == address {
+			if utils.AddressesEqual(tx.FromAddress, address) {
 				balance -= tx.Amount
 			}
 
-			if tx.ToAddress == address {
+			if utils.AddressesEqual(tx.ToAddress, address) {
 				balance += tx.Amount
 			}
 		}
@@ -107,6 +107,8 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 	coinbaseCount := 0
 
 	for _, tx := range block.Txs {
+		to := utils.NormalizeAddress(tx.ToAddress)
+
 		if utils.IsCoinbaseTx(tx) {
 			coinbaseCount++
 
@@ -118,7 +120,7 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 				return fmt.Errorf("invalid coinbase amount: got %d, want %d", tx.Amount, s.miningReward)
 			}
 
-			balances[tx.ToAddress] = balanceOf(tx.ToAddress) + tx.Amount
+			balances[to] = balanceOf(to) + tx.Amount
 			continue
 		}
 
@@ -128,12 +130,14 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 
 		delete(pending, tx.Hash)
 
-		if balanceOf(tx.FromAddress) < tx.Amount {
+		from := utils.NormalizeAddress(tx.FromAddress)
+
+		if balanceOf(from) < tx.Amount {
 			return fmt.Errorf("insufficient balance for %s", tx.FromAddress)
 		}
 
-		balances[tx.FromAddress] = balanceOf(tx.FromAddress) - tx.Amount
-		balances[tx.ToAddress] = balanceOf(tx.ToAddress) + tx.Amount
+		balances[from] = balanceOf(from) - tx.Amount
+		balances[to] = balanceOf(to) + tx.Amount
 	}
 
 	return nil
@@ -293,7 +297,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 
 	balance := s.balanceLocked(req.FromAddress)
 	for _, tx := range s.pendingBlock.Txs {
-		if tx.FromAddress == req.FromAddress {
+		if utils.AddressesEqual(tx.FromAddress, req.FromAddress) {
 			balance -= tx.Amount
 		}
 	}

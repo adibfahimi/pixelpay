@@ -20,13 +20,28 @@ const (
 
 var addressRegex = regexp.MustCompile("^0x[0-9a-fA-F]{40}$")
 
+// NormalizeAddress returns the canonical representation used for hashing and
+// ledger accounting. Ethereum addresses are case-insensitive; the mixed-case
+// form is only a checksum for display.
+func NormalizeAddress(address string) string {
+	return strings.ToLower(address)
+}
+
+// AddressesEqual reports whether two address strings refer to the same account.
+func AddressesEqual(a string, b string) bool {
+	return NormalizeAddress(a) == NormalizeAddress(b)
+}
+
 // CalculateTxHash returns the canonical hash of a transaction. Each string
 // field is length prefixed so that concatenating different values can never
 // produce the same payload.
 func CalculateTxHash(tx *pb.Tx) string {
+	from := NormalizeAddress(tx.FromAddress)
+	to := NormalizeAddress(tx.ToAddress)
+
 	payload := fmt.Sprintf("%d:%s|%d:%s|%d|%d",
-		len(tx.FromAddress), tx.FromAddress,
-		len(tx.ToAddress), tx.ToAddress,
+		len(from), from,
+		len(to), to,
 		tx.Amount, tx.Timestamp,
 	)
 
@@ -152,7 +167,7 @@ func VerifyTxSignature(tx *pb.Tx) error {
 	}
 
 	signer := crypto.PubkeyToAddress(*publicKey).Hex()
-	if !strings.EqualFold(signer, tx.FromAddress) {
+	if !AddressesEqual(signer, tx.FromAddress) {
 		return fmt.Errorf("invalid signature: signer does not match from address")
 	}
 

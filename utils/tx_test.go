@@ -116,6 +116,25 @@ func TestIsValidCoinbaseTx(t *testing.T) {
 	}
 }
 
+func TestCalculateTxHashIsCaseInsensitive(t *testing.T) {
+	_, address := newKey(t)
+
+	lower := "0x" + strings.ToLower(address[2:])
+	upper := "0x" + strings.ToUpper(address[2:])
+
+	base := &pb.Tx{FromAddress: address, ToAddress: lower, Amount: 10, Timestamp: 123}
+	lowerTx := &pb.Tx{FromAddress: lower, ToAddress: upper, Amount: 10, Timestamp: 123}
+	upperTx := &pb.Tx{FromAddress: upper, ToAddress: address, Amount: 10, Timestamp: 123}
+
+	hash := utils.CalculateTxHash(base)
+	if got := utils.CalculateTxHash(lowerTx); got != hash {
+		t.Fatalf("lowercase hash %s does not match %s", got, hash)
+	}
+	if got := utils.CalculateTxHash(upperTx); got != hash {
+		t.Fatalf("uppercase hash %s does not match %s", got, hash)
+	}
+}
+
 func TestIsValidAddress(t *testing.T) {
 	_, valid := newKey(t)
 
