@@ -1,0 +1,274 @@
+package main
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"testing"
+	"time"
+
+	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func testKey(t *testing.T) (*ecdsa.PrivateKey, string) {
+	t.Helper()
+
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatalf("failed to generate key: %v", err)
+	}
+
+	return key, crypto.PubkeyToAddress(key.PublicKey).Hex()
+}
+
+func testSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64) *pb.Tx {
+	t.Helper()
+
+	tx := &pb.Tx{
+		FromAddress: from,
+		ToAddress:   to,
+		Amount:      amount,
+		Timestamp:   time.Now().Unix(),
+	}
+	tx.Hash = utils.CalculateTxHash(tx)
+
+	signature, err := crypto.Sign(hexutil.MustDecode(tx.Hash), key)
+	if err != nil {
+		t.Fatalf("failed to sign tx: %v", err)
+	}
+
+	tx.Signature = hexutil.Encode(signature)
+
+	return tx
+}
+
+func testCoinbase(t *testing.T, to string, amount int64) *pb.Tx {
+	t.Helper()
+
+	tx := &pb.Tx{
+		ToAddress: to,
+		Amount:    amount,
+		Timestamp: time.Now().Unix(),
+	}
+	tx.Hash = utils.CalculateTxHash(tx)
+
+	return tx
+}
+
+func mustGetBlockToMine(t *testing.T, s *server) *pb.Block {
+	t.Helper()
+
+	res, err := s.GetBlockToMine(context.Background(), &pb.Empty{})
+	if err != nil {
+		t.Fatalf("failed to get block to mine: %v", err)
+	}
+
+	return res.Block
+}
+
+func mustAddBlock(t *testing.T, s *server, block *pb.Block) {
+	t.Helper()
+
+	if err := utils.MineBlock(block); err != nil {
+		t.Fatalf("failed to mine block: %v", err)
+	}
+
+	if _, err := s.AddBlock(context.Background(), block); err != nil {
+		t.Fatalf("failed to add block: %v", err)
+	}
+}
+
+func mustBalance(t *testing.T, s *server, address string) int64 {
+	t.Helper()
+
+	res, err := s.GetBalance(context.Background(), &pb.AddressRequest{Address: address})
+	if err != nil {
+		t.Fatalf("failed to get balance: %v", err)
+	}
+
+	return res.Balance
+}
+
+func requireCode(t *testing.T, err error, code codes.Code) {
+	t.Helper()
+
+	if status.Code(err) != code {
+		t.Fatalf("expected error code %v, got %v (%v)", code, status.Code(err), err)
+	}
+}
+
+func TestNodeBootstrapAndTransfer(t *testing.T) {
+	ctx := context.Background()
+
+	s := newServer()
+	s.difficulty = 1
+	s.pendingBlock.Difficulty = 1
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	// The first block may contain only the coinbase so that a miner can
+	// bootstrap its balance.
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	if balance := mustBalance(t, s, minerAddress); balance != s.miningReward {
+		t.Fatalf("expected bootstrap balance %d, got %d", s.miningReward, balance)
+	}
+
+	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+
+	if _, err := s.SendTx(ctx, tx); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	// The same transaction cannot be replayed into the pool.
+	_, err := s.SendTx(ctx, tx)
+	requireCode(t, err, codes.AlreadyExists)
+
+	// A sender cannot spend more than its balance.
+	overspend := testSignedTx(t, minerKey, minerAddress, recipient, s.miningReward+1)
+	_, err = s.SendTx(ctx, overspend)
+	requireCode(t, err, codes.FailedPrecondition)
+
+	// A transaction signed by somebody else must not be accepted.
+	otherKey, _ := testKey(t)
+	forged := testSignedTx(t, otherKey, minerAddress, recipient, 5)
+	_, err = s.SendTx(ctx, forged)
+	requireCode(t, err, codes.InvalidArgument)
+
+	// The block must contain the pending transaction plus the reward.
+	block := mustGetBlockToMine(t, s)
+	if len(block.Txs) != 1 {
+		t.Fatalf("expected 1 pending tx, got %d", len(block.Txs))
+	}
+
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	if balance := mustBalance(t, s, minerAddress); balance != s.miningReward-10+s.miningReward {
+		t.Fatalf("unexpected miner balance: %d", balance)
+	}
+
+	if balance := mustBalance(t, s, recipient); balance != 10 {
+		t.Fatalf("unexpected recipient balance: %d", balance)
+	}
+
+	txRes, err := s.GetTxByHash(ctx, &pb.HashRequest{Hash: tx.Hash})
+	if err != nil {
+		t.Fatalf("failed to find tx: %v", err)
+	}
+	if txRes.Hash != tx.Hash {
+		t.Fatalf("unexpected tx hash: %s", txRes.Hash)
+	}
+}
+
+func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
+	ctx := context.Background()
+
+	s := newServer()
+	s.difficulty = 1
+	s.pendingBlock.Difficulty = 1
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	// Keep a valid transaction in the pool so that mining is allowed.
+	pending := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, pending); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	// A miner must not be able to include a transaction that was never
+	// submitted to the node.
+	unknown := testSignedTx(t, minerKey, minerAddress, recipient, 5)
+	block := mustGetBlockToMine(t, s)
+	block.Txs = []*pb.Tx{unknown, testCoinbase(t, minerAddress, s.miningReward)}
+
+	if err := utils.MineBlock(block); err != nil {
+		t.Fatalf("failed to mine block: %v", err)
+	}
+
+	_, err := s.AddBlock(ctx, block)
+	requireCode(t, err, codes.InvalidArgument)
+}
+
+func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
+	ctx := context.Background()
+
+	s := newServer()
+	s.difficulty = 1
+	s.pendingBlock.Difficulty = 1
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	pending := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, pending); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	wrongReward := mustGetBlockToMine(t, s)
+	wrongReward.Txs = append(wrongReward.Txs, testCoinbase(t, minerAddress, s.miningReward+1))
+	if err := utils.MineBlock(wrongReward); err != nil {
+		t.Fatalf("failed to mine block: %v", err)
+	}
+
+	_, err := s.AddBlock(ctx, wrongReward)
+	requireCode(t, err, codes.InvalidArgument)
+
+	wrongDifficulty := mustGetBlockToMine(t, s)
+	wrongDifficulty.Difficulty = 2
+	wrongDifficulty.Txs = append(wrongDifficulty.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	if err := utils.MineBlock(wrongDifficulty); err != nil {
+		t.Fatalf("failed to mine block: %v", err)
+	}
+
+	_, err = s.AddBlock(ctx, wrongDifficulty)
+	requireCode(t, err, codes.InvalidArgument)
+}
+
+func TestGetBlockToMineReturnsCopy(t *testing.T) {
+	ctx := context.Background()
+
+	s := newServer()
+	s.difficulty = 1
+	s.pendingBlock.Difficulty = 1
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	if _, err := s.SendTx(ctx, testSignedTx(t, minerKey, minerAddress, recipient, 10)); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	first := mustGetBlockToMine(t, s)
+	if len(first.Txs) != 1 {
+		t.Fatalf("expected 1 pending tx, got %d", len(first.Txs))
+	}
+
+	// Mutating the response must not mutate the node's pending block.
+	first.Txs = nil
+
+	second := mustGetBlockToMine(t, s)
+	if len(second.Txs) != 1 {
+		t.Fatalf("node pending block was modified through the response: got %d txs", len(second.Txs))
+	}
+}
