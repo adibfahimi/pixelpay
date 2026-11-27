@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/adibfahimi/pixelpay/utils"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -360,32 +362,60 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 
 func main() {
 	chainFile := flag.String("data", "pixelpay-chain.json", "path to the chain data file")
+	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
+	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
+	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
+	authToken := flag.String("auth-token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token required from clients")
 
 	flag.Parse()
+
+	tlsConfigured := *tlsCert != "" || *tlsKey != ""
+
+	if (*tlsCert == "") != (*tlsKey == "") {
+		log.Fatal("both -tls-cert and -tls-key are required to enable TLS")
+	}
+
+	if *authToken != "" && !tlsConfigured {
+		log.Fatal("auth token requires TLS; set -tls-cert and -tls-key")
+	}
 
 	s, err := newServer(*chainFile)
 	if err != nil {
 		log.Fatalf("failed to load chain: %v", err)
 	}
 
-	lis, err := net.Listen("tcp", ":3000")
+	lis, err := net.Listen("tcp", *listenAddress)
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
 	}
 
 	limiter := newRateLimiter(config.RateLimitPerSecond, config.RateLimitBurst)
 
-	grpcServer := grpc.NewServer(
+	options := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(config.MaxGRPCMessageSize),
 		grpc.MaxSendMsgSize(config.MaxGRPCMessageSize),
 		grpc.MaxConcurrentStreams(100),
-		grpc.UnaryInterceptor(limiter.unaryInterceptor),
-	)
+		grpc.ChainUnaryInterceptor(
+			limiter.unaryInterceptor,
+			tokenAuthInterceptor(*authToken),
+		),
+	}
+
+	if tlsConfigured {
+		transportCredentials, err := credentials.NewServerTLSFromFile(*tlsCert, *tlsKey)
+		if err != nil {
+			log.Fatalf("failed to configure TLS: %v", err)
+		}
+
+		options = append(options, grpc.Creds(transportCredentials))
+	}
+
+	grpcServer := grpc.NewServer(options...)
 
 	pb.RegisterBlockchainServiceServer(grpcServer, s)
 
-	log.Printf("server listening at %v (height %d, difficulty %d, reward %d)",
-		lis.Addr(), len(s.chain), s.difficulty, s.miningReward)
+	log.Printf("server listening at %v (height %d, difficulty %d, reward %d, tls %v, auth %v)",
+		lis.Addr(), len(s.chain), s.difficulty, s.miningReward, tlsConfigured, *authToken != "")
 	if err := grpcServer.Serve(lis); err != nil {
 		log.Fatalf("failed to serve: %v", err)
 	}

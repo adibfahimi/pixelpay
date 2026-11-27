@@ -47,6 +47,32 @@ choose another path:
 
 Pass `-data ""` to run with in-memory state only.
 
+## Network security
+
+The node listens on `127.0.0.1:3000` by default. Use `-listen` to expose it on
+another interface, for example inside Docker:
+
+```bash
+./pixelpay-node -listen 0.0.0.0:3000
+```
+
+TLS and token authentication are optional. A token is only accepted when TLS is
+enabled, so credentials are never sent in plaintext:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
+
+./pixelpay-node -tls-cert cert.pem -tls-key key.pem -auth-token secret
+
+./pixelpay-wallet -tls-ca cert.pem -token secret -balance
+./pixelpay-miner -node localhost:3000 -tls-ca cert.pem -token secret \
+  -address <wallet-address>
+```
+
+The node also rate limits requests per client IP and rejects oversized gRPC
+messages.
+
 ## Using the Wallet and Miner
 
 After setting up the node, you can use the wallet or miner. Use the following
@@ -85,8 +111,11 @@ in `.gitignore`.
 ## Notes
 
 - The first block may contain only the coinbase reward so that a miner can
-  bootstrap its balance. Later blocks require pending transactions.
+  bootstrap its balance. After that, empty blocks are rate limited to one every
+  five seconds, while blocks that contain transactions are produced immediately.
 - Transaction signatures are verified by the node using Ethereum-style
   secp256k1 key recovery.
+- Transactions include a random nonce, are domain-separated with a chain ID, and
+  expire after 24 hours.
 - Block difficulty is fixed by the node and every block's proof of work is
   checked before it is accepted.

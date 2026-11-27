@@ -3,15 +3,13 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
 	"github.com/adibfahimi/pixelpay/miner/mine"
 	"github.com/adibfahimi/pixelpay/utils"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 func normalizeNodeAddress(address string) string {
@@ -41,6 +39,9 @@ func main() {
 	nodeAddress := flag.String("node", "", "set node address for solo mining")
 	poolAddress := flag.String("pool", "", "set pool address for pool mining")
 	address := flag.String("address", "", "set wallet address")
+	token := flag.String("token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token for the node")
+	tlsCA := flag.String("tls-ca", "", "path to the node TLS CA certificate")
+	tlsServerName := flag.String("tls-server-name", "", "override the TLS server name")
 
 	flag.Parse()
 
@@ -65,9 +66,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	conn, err := grpc.NewClient(normalizeNodeAddress(*nodeAddress), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := pixelpayclient.Dial(normalizeNodeAddress(*nodeAddress), pixelpayclient.Options{
+		Token:         *token,
+		TLSCA:         *tlsCA,
+		TLSServerName: *tlsServerName,
+	})
 	if err != nil {
-		log.Fatalf("did not connect: %v", err)
+		fmt.Fprintf(os.Stderr, "error: failed to configure client: %v\n", err)
+		os.Exit(1)
 	}
 	defer conn.Close()
 
