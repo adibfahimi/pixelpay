@@ -5,7 +5,7 @@ package blockchain;
 option go_package = "github.com/adibfahimi/pixelpay/api;blockchain";
 
 service BlockchainService {
-  rpc GetAllBlocks(Empty) returns (BlocksResponse) {}
+  rpc GetAllBlocks(Empty) returns (stream Block) {}
   rpc GetBlockByHash(HashRequest) returns (BlockResponse) {}
   rpc AddBlock(Block) returns (BlockResponse) {}
   rpc GetTxByHash(HashRequest) returns (Tx) {}

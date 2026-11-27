@@ -32,7 +32,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type BlockchainServiceClient interface {
-	GetAllBlocks(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*BlocksResponse, error)
+	GetAllBlocks(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Block], error)
 	GetBlockByHash(ctx context.Context, in *HashRequest, opts ...grpc.CallOption) (*BlockResponse, error)
 	AddBlock(ctx context.Context, in *Block, opts ...grpc.CallOption) (*BlockResponse, error)
 	GetTxByHash(ctx context.Context, in *HashRequest, opts ...grpc.CallOption) (*Tx, error)
@@ -49,15 +49,24 @@ func NewBlockchainServiceClient(cc grpc.ClientConnInterface) BlockchainServiceCl
 	return &blockchainServiceClient{cc}
 }
 
-func (c *blockchainServiceClient) GetAllBlocks(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*BlocksResponse, error) {
+func (c *blockchainServiceClient) GetAllBlocks(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Block], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(BlocksResponse)
-	err := c.cc.Invoke(ctx, BlockchainService_GetAllBlocks_FullMethodName, in, out, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &BlockchainService_ServiceDesc.Streams[0], BlockchainService_GetAllBlocks_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	x := &grpc.GenericClientStream[Empty, Block]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BlockchainService_GetAllBlocksClient = grpc.ServerStreamingClient[Block]
 
 func (c *blockchainServiceClient) GetBlockByHash(ctx context.Context, in *HashRequest, opts ...grpc.CallOption) (*BlockResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -123,7 +132,7 @@ func (c *blockchainServiceClient) GetBalance(ctx context.Context, in *AddressReq
 // All implementations must embed UnimplementedBlockchainServiceServer
 // for forward compatibility.
 type BlockchainServiceServer interface {
-	GetAllBlocks(context.Context, *Empty) (*BlocksResponse, error)
+	GetAllBlocks(*Empty, grpc.ServerStreamingServer[Block]) error
 	GetBlockByHash(context.Context, *HashRequest) (*BlockResponse, error)
 	AddBlock(context.Context, *Block) (*BlockResponse, error)
 	GetTxByHash(context.Context, *HashRequest) (*Tx, error)
@@ -140,8 +149,8 @@ type BlockchainServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedBlockchainServiceServer struct{}
 
-func (UnimplementedBlockchainServiceServer) GetAllBlocks(context.Context, *Empty) (*BlocksResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method GetAllBlocks not implemented")
+func (UnimplementedBlockchainServiceServer) GetAllBlocks(*Empty, grpc.ServerStreamingServer[Block]) error {
+	return status.Error(codes.Unimplemented, "method GetAllBlocks not implemented")
 }
 func (UnimplementedBlockchainServiceServer) GetBlockByHash(context.Context, *HashRequest) (*BlockResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBlockByHash not implemented")
@@ -182,23 +191,16 @@ func RegisterBlockchainServiceServer(s grpc.ServiceRegistrar, srv BlockchainServ
 	s.RegisterService(&BlockchainService_ServiceDesc, srv)
 }
 
-func _BlockchainService_GetAllBlocks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Empty)
-	if err := dec(in); err != nil {
-		return nil, err
+func _BlockchainService_GetAllBlocks_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(Empty)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
 	}
-	if interceptor == nil {
-		return srv.(BlockchainServiceServer).GetAllBlocks(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: BlockchainService_GetAllBlocks_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(BlockchainServiceServer).GetAllBlocks(ctx, req.(*Empty))
-	}
-	return interceptor(ctx, in, info, handler)
+	return srv.(BlockchainServiceServer).GetAllBlocks(m, &grpc.GenericServerStream[Empty, Block]{ServerStream: stream})
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BlockchainService_GetAllBlocksServer = grpc.ServerStreamingServer[Block]
 
 func _BlockchainService_GetBlockByHash_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HashRequest)
@@ -316,10 +318,6 @@ var BlockchainService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*BlockchainServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "GetAllBlocks",
-			Handler:    _BlockchainService_GetAllBlocks_Handler,
-		},
-		{
 			MethodName: "GetBlockByHash",
 			Handler:    _BlockchainService_GetBlockByHash_Handler,
 		},
@@ -344,6 +342,12 @@ var BlockchainService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _BlockchainService_GetBalance_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "GetAllBlocks",
+			Handler:       _BlockchainService_GetAllBlocks_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "api/api.proto",
 }

@@ -669,9 +669,9 @@ const file_api_api_proto_rawDesc = "" +
 	"\x06blocks\x18\x01 \x03(\v2\x11.blockchain.BlockR\x06blocks\"V\n" +
 	"\x13BlockToMineResponse\x12'\n" +
 	"\x05block\x18\x01 \x01(\v2\x11.blockchain.BlockR\x05block\x12\x16\n" +
-	"\x06reward\x18\x02 \x01(\x03R\x06reward2\xd7\x03\n" +
-	"\x11BlockchainService\x12?\n" +
-	"\fGetAllBlocks\x12\x11.blockchain.Empty\x1a\x1a.blockchain.BlocksResponse\"\x00\x12F\n" +
+	"\x06reward\x18\x02 \x01(\x03R\x06reward2\xd0\x03\n" +
+	"\x11BlockchainService\x128\n" +
+	"\fGetAllBlocks\x12\x11.blockchain.Empty\x1a\x11.blockchain.Block\"\x000\x01\x12F\n" +
 	"\x0eGetBlockByHash\x12\x17.blockchain.HashRequest\x1a\x19.blockchain.BlockResponse\"\x00\x12:\n" +
 	"\bAddBlock\x12\x11.blockchain.Block\x1a\x19.blockchain.BlockResponse\"\x00\x128\n" +
 	"\vGetTxByHash\x12\x17.blockchain.HashRequest\x1a\x0e.blockchain.Tx\"\x00\x122\n" +
@@ -720,7 +720,7 @@ var file_api_api_proto_depIdxs = []int32{
 	2,  // 9: blockchain.BlockchainService.SendTx:input_type -> blockchain.Tx
 	1,  // 10: blockchain.BlockchainService.GetBlockToMine:input_type -> blockchain.Empty
 	4,  // 11: blockchain.BlockchainService.GetBalance:input_type -> blockchain.AddressRequest
-	9,  // 12: blockchain.BlockchainService.GetAllBlocks:output_type -> blockchain.BlocksResponse
+	7,  // 12: blockchain.BlockchainService.GetAllBlocks:output_type -> blockchain.Block
 	8,  // 13: blockchain.BlockchainService.GetBlockByHash:output_type -> blockchain.BlockResponse
 	8,  // 14: blockchain.BlockchainService.AddBlock:output_type -> blockchain.BlockResponse
 	2,  // 15: blockchain.BlockchainService.GetTxByHash:output_type -> blockchain.Tx

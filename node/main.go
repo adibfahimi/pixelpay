@@ -151,16 +151,19 @@ func (s *server) canMineLocked() bool {
 	return s.blockIntervalElapsedLocked()
 }
 
-func (s *server) GetAllBlocks(ctx context.Context, req *pb.Empty) (*pb.BlocksResponse, error) {
+func (s *server) GetAllBlocks(req *pb.Empty, stream pb.BlockchainService_GetAllBlocksServer) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	blocks := make([]*pb.Block, len(s.chain))
 	copy(blocks, s.chain)
+	s.mu.Unlock()
 
-	return &pb.BlocksResponse{
-		Blocks: blocks,
-	}, nil
+	for _, block := range blocks {
+		if err := stream.Send(block); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *server) GetBlockByHash(ctx context.Context, req *pb.HashRequest) (*pb.BlockResponse, error) {
