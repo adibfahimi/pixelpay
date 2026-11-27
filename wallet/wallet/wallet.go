@@ -1,31 +1,47 @@
 package wallet
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ecdsa"
+	cryptorand "crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
+	"golang.org/x/crypto/argon2"
 )
 
 const (
 	walletFile     = "./wallet.json"
 	walletFileMode = 0o600
+	passphraseEnv  = "PIXELPAY_WALLET_PASSPHRASE"
+
+	kdfTime    = 3
+	kdfMemory  = 64 * 1024
+	kdfThreads = 2
+	keyLength  = 32
+	saltLength = 16
 )
 
 type Wallet struct {
-	PrivateKey string `json:"privateKey"`
-	NodeUrl    string `json:"nodeUrl"`
-	Address    string `json:"address"`
-	Balance    int64  `json:"balance"`
+	PrivateKey          string `json:"privateKey,omitempty"`
+	EncryptedPrivateKey string `json:"encryptedPrivateKey,omitempty"`
+	Salt                string `json:"salt,omitempty"`
+	Nonce               string `json:"nonce,omitempty"`
+	NodeUrl             string `json:"nodeUrl,omitempty"`
+	Address             string `json:"address,omitempty"`
+	Balance             int64  `json:"balance,omitempty"`
 }
 
-func generateWallet(nodeAddress string) Wallet {
+func generateWallet(nodeAddress string, passphrase string) (Wallet, error) {
 	privateKey, err := crypto.GenerateKey()
 	if err != nil {
-		log.Fatal(err)
+		return Wallet{}, fmt.Errorf("generate private key: %w", err)
 	}
 
 	privateKeyBytes := crypto.FromECDSA(privateKey)
@@ -33,7 +49,7 @@ func generateWallet(nodeAddress string) Wallet {
 	publicKey := privateKey.Public()
 	publicKeyECDSA, ok := publicKey.(*ecdsa.PublicKey)
 	if !ok {
-		log.Fatal("cannot assert type: publicKey is not of type *ecdsa.PublicKey")
+		return Wallet{}, fmt.Errorf("cannot assert public key type")
 	}
 
 	address := crypto.PubkeyToAddress(*publicKeyECDSA).Hex()
@@ -45,126 +61,274 @@ func generateWallet(nodeAddress string) Wallet {
 		Balance:    0,
 	}
 
-	w.SaveWallet()
+	if err := w.save(passphrase); err != nil {
+		return Wallet{}, err
+	}
+
+	return w, nil
+}
+
+func LoadWallet(nodeAddress string) Wallet {
+	w, err := loadWallet(nodeAddress, os.Getenv(passphraseEnv))
+	if err != nil {
+		log.Fatalf("failed to load wallet: %s", err)
+	}
 
 	return w
 }
 
-func LoadWallet(nodeAddress string) Wallet {
+func loadWallet(nodeAddress string, passphrase string) (Wallet, error) {
 	info, err := os.Lstat(walletFile)
 
 	if os.IsNotExist(err) {
-		return generateWallet(nodeAddress)
+		return generateWallet(nodeAddress, passphrase)
 	}
 
 	if err != nil {
-		log.Fatalf("failed to stat wallet file: %s", err)
+		return Wallet{}, fmt.Errorf("stat wallet file: %w", err)
 	}
 
 	if info.Mode()&os.ModeSymlink != 0 {
-		log.Fatalf("wallet file %s must not be a symlink", walletFile)
+		return Wallet{}, fmt.Errorf("wallet file %s must not be a symlink", walletFile)
 	}
 
 	if !info.Mode().IsRegular() {
-		log.Fatalf("wallet file %s is not a regular file", walletFile)
+		return Wallet{}, fmt.Errorf("wallet file %s is not a regular file", walletFile)
 	}
 
 	if info.Mode().Perm()&0o077 != 0 {
 		log.Printf("wallet file %s is readable by other users, fixing permissions", walletFile)
 
 		if err := os.Chmod(walletFile, walletFileMode); err != nil {
-			log.Fatalf("failed to secure wallet file: %s", err)
+			return Wallet{}, fmt.Errorf("secure wallet file: %w", err)
 		}
 	}
 
-	file, err := os.Open(walletFile)
+	data, err := os.ReadFile(walletFile)
 	if err != nil {
-		log.Fatalf("failed opening wallet file: %s", err)
+		return Wallet{}, fmt.Errorf("read wallet file: %w", err)
 	}
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
 
 	loadedWallet := Wallet{}
-	if err := decoder.Decode(&loadedWallet); err != nil {
-		log.Fatalf("failed to decode wallet file: %s", err)
+	if err := json.Unmarshal(data, &loadedWallet); err != nil {
+		return Wallet{}, fmt.Errorf("decode wallet file: %w", err)
 	}
 
-	if loadedWallet.PrivateKey == "" {
-		log.Fatal("wallet file does not contain a private key")
-	}
-
-	privateKeyBytes, err := hexutil.Decode(loadedWallet.PrivateKey)
+	privateKeyHex, err := loadedWallet.privateKeyHex(passphrase)
 	if err != nil {
-		log.Fatal(err)
+		return Wallet{}, err
+	}
+
+	privateKeyBytes, err := hexutil.Decode(privateKeyHex)
+	if err != nil {
+		return Wallet{}, fmt.Errorf("decode private key: %w", err)
 	}
 
 	privateKey, err := crypto.ToECDSA(privateKeyBytes)
 	if err != nil {
-		log.Fatal(err)
+		return Wallet{}, fmt.Errorf("parse private key: %w", err)
 	}
 
 	publicKey := privateKey.Public()
-
 	publicKeyECDSA, ok := publicKey.(*ecdsa.PublicKey)
 	if !ok {
-		log.Fatal("cannot assert type: publicKey is not of type *ecdsa.PublicKey")
+		return Wallet{}, fmt.Errorf("cannot assert public key type")
 	}
 
-	address := crypto.PubkeyToAddress(*publicKeyECDSA).Hex()
-
-	loadedWallet.Address = address
+	loadedWallet.PrivateKey = privateKeyHex
+	wasEncrypted := loadedWallet.EncryptedPrivateKey != ""
+	loadedWallet.EncryptedPrivateKey = ""
+	loadedWallet.Salt = ""
+	loadedWallet.Nonce = ""
+	loadedWallet.Address = crypto.PubkeyToAddress(*publicKeyECDSA).Hex()
 	loadedWallet.NodeUrl = nodeAddress
 
-	return loadedWallet
+	// If a passphrase is configured and the wallet was stored in plaintext,
+	// transparently migrate it to the encrypted format.
+	if passphrase != "" && !wasEncrypted {
+		encrypted := loadedWallet
+		if err := encrypted.save(passphrase); err != nil {
+			return Wallet{}, err
+		}
+	}
+
+	return loadedWallet, nil
 }
 
-// SaveWallet writes the wallet atomically with owner-only permissions. The
-// private key is stored in plain text, so the file must never be group or
-// world readable.
+func (w *Wallet) privateKeyHex(passphrase string) (string, error) {
+	if w.PrivateKey != "" {
+		return w.PrivateKey, nil
+	}
+
+	if w.EncryptedPrivateKey == "" {
+		return "", fmt.Errorf("wallet does not contain a private key")
+	}
+
+	if passphrase == "" {
+		return "", fmt.Errorf("wallet is encrypted; set %s", passphraseEnv)
+	}
+
+	return decryptPrivateKey(w.EncryptedPrivateKey, w.Salt, w.Nonce, passphrase)
+}
+
+// SaveWallet writes the wallet atomically with owner-only permissions. If a
+// passphrase is configured the private key is encrypted before it is written.
 func (w *Wallet) SaveWallet() {
-	data, err := json.MarshalIndent(w, "", "\t")
+	if err := w.save(os.Getenv(passphraseEnv)); err != nil {
+		log.Fatalf("failed to save wallet: %s", err)
+	}
+}
+
+func (w *Wallet) save(passphrase string) error {
+	if w.PrivateKey == "" {
+		if w.EncryptedPrivateKey != "" {
+			if passphrase == "" {
+				return fmt.Errorf("wallet is encrypted; set %s", passphraseEnv)
+			}
+
+			return nil
+		}
+
+		return fmt.Errorf("wallet does not contain a private key")
+	}
+
+	stored := *w
+	stored.EncryptedPrivateKey = ""
+	stored.Salt = ""
+	stored.Nonce = ""
+
+	if passphrase != "" {
+		encrypted, salt, nonce, err := encryptPrivateKey(w.PrivateKey, passphrase)
+		if err != nil {
+			return err
+		}
+
+		stored.PrivateKey = ""
+		stored.EncryptedPrivateKey = encrypted
+		stored.Salt = salt
+		stored.Nonce = nonce
+	}
+
+	data, err := json.MarshalIndent(&stored, "", "\t")
 	if err != nil {
-		log.Fatalf("failed to encode wallet file: %s", err)
+		return fmt.Errorf("encode wallet file: %w", err)
 	}
 
 	data = append(data, '\n')
 
-	tmpFile, err := os.CreateTemp(".", ".wallet-*.tmp")
-	if err != nil {
-		log.Fatalf("failed creating temporary wallet file: %s", err)
+	return writeWalletFile(data)
+}
+
+func encryptPrivateKey(privateKey string, passphrase string) (string, string, string, error) {
+	salt := make([]byte, saltLength)
+	if _, err := cryptorand.Read(salt); err != nil {
+		return "", "", "", fmt.Errorf("generate salt: %w", err)
 	}
 
-	tmpName := tmpFile.Name()
+	key := argon2.IDKey([]byte(passphrase), salt, kdfTime, kdfMemory, kdfThreads, keyLength)
+
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", "", "", fmt.Errorf("create cipher: %w", err)
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", "", "", fmt.Errorf("create gcm: %w", err)
+	}
+
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := cryptorand.Read(nonce); err != nil {
+		return "", "", "", fmt.Errorf("generate nonce: %w", err)
+	}
+
+	ciphertext := gcm.Seal(nil, nonce, []byte(privateKey), nil)
+
+	return base64.StdEncoding.EncodeToString(ciphertext),
+		base64.StdEncoding.EncodeToString(salt),
+		base64.StdEncoding.EncodeToString(nonce),
+		nil
+}
+
+func decryptPrivateKey(encrypted string, salt string, nonce string, passphrase string) (string, error) {
+	ciphertext, err := base64.StdEncoding.DecodeString(encrypted)
+	if err != nil {
+		return "", fmt.Errorf("decode encrypted private key: %w", err)
+	}
+
+	saltBytes, err := base64.StdEncoding.DecodeString(salt)
+	if err != nil {
+		return "", fmt.Errorf("decode salt: %w", err)
+	}
+
+	nonceBytes, err := base64.StdEncoding.DecodeString(nonce)
+	if err != nil {
+		return "", fmt.Errorf("decode nonce: %w", err)
+	}
+
+	key := argon2.IDKey([]byte(passphrase), saltBytes, kdfTime, kdfMemory, kdfThreads, keyLength)
+
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", fmt.Errorf("create cipher: %w", err)
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", fmt.Errorf("create gcm: %w", err)
+	}
+
+	if len(nonceBytes) != gcm.NonceSize() {
+		return "", fmt.Errorf("invalid nonce length")
+	}
+
+	plaintext, err := gcm.Open(nil, nonceBytes, ciphertext, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to decrypt wallet (wrong passphrase?)")
+	}
+
+	return string(plaintext), nil
+}
+
+func writeWalletFile(data []byte) error {
+	file, err := os.CreateTemp(".", ".wallet-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary wallet file: %w", err)
+	}
+
+	name := file.Name()
 	saved := false
+
 	defer func() {
 		if !saved {
-			os.Remove(tmpName)
+			os.Remove(name)
 		}
 	}()
 
-	if err := tmpFile.Chmod(walletFileMode); err != nil {
-		tmpFile.Close()
-		log.Fatalf("failed securing wallet file: %s", err)
+	if err := file.Chmod(walletFileMode); err != nil {
+		file.Close()
+		return fmt.Errorf("secure wallet file: %w", err)
 	}
 
-	if _, err := tmpFile.Write(data); err != nil {
-		tmpFile.Close()
-		log.Fatalf("failed writing wallet file: %s", err)
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return fmt.Errorf("write wallet file: %w", err)
 	}
 
-	if err := tmpFile.Sync(); err != nil {
-		tmpFile.Close()
-		log.Fatalf("failed syncing wallet file: %s", err)
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return fmt.Errorf("sync wallet file: %w", err)
 	}
 
-	if err := tmpFile.Close(); err != nil {
-		log.Fatalf("failed closing wallet file: %s", err)
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close wallet file: %w", err)
 	}
 
-	if err := os.Rename(tmpName, walletFile); err != nil {
-		log.Fatalf("failed replacing wallet file: %s", err)
+	if err := os.Rename(name, walletFile); err != nil {
+		return fmt.Errorf("replace wallet file: %w", err)
 	}
 
 	saved = true
+
+	return nil
 }

@@ -108,6 +108,16 @@ The file is created with `0600` permissions, and the wallet refuses to leave an
 existing file readable by other users. Never commit `wallet.json`; it is listed
 in `.gitignore`.
 
+To encrypt the private key at rest, set `PIXELPAY_WALLET_PASSPHRASE`:
+
+```bash
+PIXELPAY_WALLET_PASSPHRASE='your passphrase' ./pixelpay-wallet -balance
+```
+
+The key is encrypted with Argon2id and AES-256-GCM. Existing plaintext wallets
+are migrated automatically the next time they are loaded with the variable set.
+Without the passphrase an encrypted wallet cannot be opened.
+
 ## Notes
 
 - The first block may contain only the coinbase reward so that a miner can

@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/ethereum/go-ethereum v1.17.10
+	golang.org/x/crypto v0.59.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 )
