@@ -418,6 +418,8 @@ func main() {
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
 	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback listening without authentication")
 	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
+	peerAddress := flag.String("peer", "", "peer node to sync the chain from")
+	peerInterval := flag.Duration("peer-interval", 30*time.Second, "peer sync interval")
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
 	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
 	authToken := flag.String("auth-token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token required from clients")
@@ -457,6 +459,11 @@ func main() {
 		log.Fatalf("failed to load chain: %v", err)
 	}
 	defer s.Close()
+
+	if *peerAddress != "" {
+		log.Printf("syncing chain from peer %s every %s", *peerAddress, *peerInterval)
+		go s.syncLoop(*peerAddress, *peerInterval)
+	}
 
 	lis, err := net.Listen("tcp", *listenAddress)
 	if err != nil {

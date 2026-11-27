@@ -298,6 +298,79 @@ func (s *server) persistBlockLocked(height uint64, block *pb.Block, pending *pb.
 	})
 }
 
+func (s *server) adoptChainLocked(chain []*pb.Block, difficulty int64) (bool, error) {
+	if len(chain) == 0 {
+		return false, nil
+	}
+
+	if err := validateChain(chain, difficulty, s.miningReward); err != nil {
+		return false, err
+	}
+
+	if len(chain) <= len(s.chain) {
+		return false, nil
+	}
+
+	pending := newPendingBlock(chain[len(chain)-1].Hash, difficulty)
+
+	if s.db != nil {
+		blockData := make([][]byte, len(chain))
+
+		for i, block := range chain {
+			data, err := json.Marshal(block)
+			if err != nil {
+				return false, fmt.Errorf("encode block: %w", err)
+			}
+
+			blockData[i] = data
+		}
+
+		pendingData, err := json.Marshal(pending)
+		if err != nil {
+			return false, fmt.Errorf("encode pending block: %w", err)
+		}
+
+		if err := s.db.Update(func(tx *bolt.Tx) error {
+			if err := tx.DeleteBucket(blocksBucket); err != nil {
+				return err
+			}
+
+			blocks, err := tx.CreateBucket(blocksBucket)
+			if err != nil {
+				return err
+			}
+
+			for i, data := range blockData {
+				if err := blocks.Put(blockKey(uint64(i)), data); err != nil {
+					return err
+				}
+			}
+
+			meta := tx.Bucket(metaBucket)
+
+			if err := meta.Put(versionKey, uint64Bytes(uint64(stateVersion))); err != nil {
+				return err
+			}
+			if err := meta.Put(difficultyKey, uint64Bytes(uint64(difficulty))); err != nil {
+				return err
+			}
+			if err := meta.Put(rewardKey, uint64Bytes(uint64(s.miningReward))); err != nil {
+				return err
+			}
+
+			return tx.Bucket(pendingBucket).Put(pendingKey, pendingData)
+		}); err != nil {
+			return false, err
+		}
+	}
+
+	s.chain = chain
+	s.difficulty = difficulty
+	s.pendingBlock = pending
+
+	return true, nil
+}
+
 func (s *server) persistPendingLocked(pending *pb.Block) error {
 	if s.db == nil {
 		return nil

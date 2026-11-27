@@ -59,6 +59,20 @@ to choose another path:
 Pass `-data ""` to run with in-memory state only. Chain files from older
 versions are not compatible; remove the old file when upgrading.
 
+## Peer sync
+
+A node can bootstrap from or replicate another node by periodically adopting a
+longer valid chain:
+
+```bash
+./pixelpay-node -data node2.db -listen 127.0.0.1:3002 \
+  -peer 127.0.0.1:3001 -peer-interval 30s
+```
+
+Peer connections currently use plaintext gRPC and are intended for trusted
+networks. This is longest-chain sync, not a full peer-to-peer consensus network:
+equal-height forks are not resolved and blocks are not gossiped.
+
 ## Network security
 
 The node listens on `127.0.0.1:3000` by default. Listening on a non-loopback
