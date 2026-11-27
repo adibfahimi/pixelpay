@@ -383,6 +383,35 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 	}, nil
 }
 
+func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.AccountResponse, error) {
+	if req == nil || !utils.IsValidAddress(req.Address) {
+		return nil, status.Error(codes.InvalidArgument, "invalid address")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	balance := s.balanceLocked(req.Address)
+	pending := int64(0)
+
+	for _, tx := range s.pendingBlock.Txs {
+		if !utils.IsCoinbaseTx(tx) && utils.AddressesEqual(tx.FromAddress, req.Address) {
+			pending += tx.Amount
+		}
+	}
+
+	available := balance - pending
+	if available < 0 {
+		available = 0
+	}
+
+	return &pb.AccountResponse{
+		Balance:   balance,
+		Pending:   pending,
+		Available: available,
+	}, nil
+}
+
 func main() {
 	chainFile := flag.String("data", "pixelpay-chain.db", "path to the chain database file")
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")

@@ -26,6 +26,7 @@ const (
 	BlockchainService_SendTx_FullMethodName         = "/blockchain.BlockchainService/SendTx"
 	BlockchainService_GetBlockToMine_FullMethodName = "/blockchain.BlockchainService/GetBlockToMine"
 	BlockchainService_GetBalance_FullMethodName     = "/blockchain.BlockchainService/GetBalance"
+	BlockchainService_GetAccount_FullMethodName     = "/blockchain.BlockchainService/GetAccount"
 )
 
 // BlockchainServiceClient is the client API for BlockchainService service.
@@ -39,6 +40,7 @@ type BlockchainServiceClient interface {
 	SendTx(ctx context.Context, in *Tx, opts ...grpc.CallOption) (*TxResponse, error)
 	GetBlockToMine(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*BlockToMineResponse, error)
 	GetBalance(ctx context.Context, in *AddressRequest, opts ...grpc.CallOption) (*BalanceResponse, error)
+	GetAccount(ctx context.Context, in *AddressRequest, opts ...grpc.CallOption) (*AccountResponse, error)
 }
 
 type blockchainServiceClient struct {
@@ -128,6 +130,16 @@ func (c *blockchainServiceClient) GetBalance(ctx context.Context, in *AddressReq
 	return out, nil
 }
 
+func (c *blockchainServiceClient) GetAccount(ctx context.Context, in *AddressRequest, opts ...grpc.CallOption) (*AccountResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AccountResponse)
+	err := c.cc.Invoke(ctx, BlockchainService_GetAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BlockchainServiceServer is the server API for BlockchainService service.
 // All implementations must embed UnimplementedBlockchainServiceServer
 // for forward compatibility.
@@ -139,6 +151,7 @@ type BlockchainServiceServer interface {
 	SendTx(context.Context, *Tx) (*TxResponse, error)
 	GetBlockToMine(context.Context, *Empty) (*BlockToMineResponse, error)
 	GetBalance(context.Context, *AddressRequest) (*BalanceResponse, error)
+	GetAccount(context.Context, *AddressRequest) (*AccountResponse, error)
 	mustEmbedUnimplementedBlockchainServiceServer()
 }
 
@@ -169,6 +182,9 @@ func (UnimplementedBlockchainServiceServer) GetBlockToMine(context.Context, *Emp
 }
 func (UnimplementedBlockchainServiceServer) GetBalance(context.Context, *AddressRequest) (*BalanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBalance not implemented")
+}
+func (UnimplementedBlockchainServiceServer) GetAccount(context.Context, *AddressRequest) (*AccountResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAccount not implemented")
 }
 func (UnimplementedBlockchainServiceServer) mustEmbedUnimplementedBlockchainServiceServer() {}
 func (UnimplementedBlockchainServiceServer) testEmbeddedByValue()                           {}
@@ -310,6 +326,24 @@ func _BlockchainService_GetBalance_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _BlockchainService_GetAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BlockchainServiceServer).GetAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BlockchainService_GetAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BlockchainServiceServer).GetAccount(ctx, req.(*AddressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // BlockchainService_ServiceDesc is the grpc.ServiceDesc for BlockchainService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -340,6 +374,10 @@ var BlockchainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetBalance",
 			Handler:    _BlockchainService_GetBalance_Handler,
+		},
+		{
+			MethodName: "GetAccount",
+			Handler:    _BlockchainService_GetAccount_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -542,6 +542,45 @@ func TestSendTxLimitsPendingPerAccount(t *testing.T) {
 	requireCode(t, err, codes.ResourceExhausted)
 }
 
+func TestGetAccountIncludesPending(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, tx); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	account, err := s.GetAccount(ctx, &pb.AddressRequest{Address: minerAddress})
+	if err != nil {
+		t.Fatalf("failed to get account: %v", err)
+	}
+
+	if account.Balance != 50 || account.Pending != 10 || account.Available != 40 {
+		t.Fatalf("account = %+v, want balance 50 pending 10 available 40", account)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	account, err = s.GetAccount(ctx, &pb.AddressRequest{Address: minerAddress})
+	if err != nil {
+		t.Fatalf("failed to get account: %v", err)
+	}
+
+	if account.Balance != 90 || account.Pending != 0 || account.Available != 90 {
+		t.Fatalf("account = %+v, want balance 90 pending 0 available 90", account)
+	}
+}
+
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 

@@ -146,66 +146,6 @@ func TestSendTransactionReturnsNodeErrors(t *testing.T) {
 	}
 }
 
-func TestPendingOutgoing(t *testing.T) {
-	w, address := testWallet(t)
-	_, other := testWallet(t)
-	_, third := testWallet(t)
-
-	block := &pb.Block{
-		Txs: []*pb.Tx{
-			{FromAddress: address, ToAddress: other, Amount: 10},
-			{FromAddress: strings.ToLower(address), ToAddress: third, Amount: 5},
-			{FromAddress: other, ToAddress: address, Amount: 3},
-			{ToAddress: address, Amount: 50},
-		},
-	}
-
-	client := &fakeClient{pendingBlock: block}
-
-	pending, err := pendingOutgoing(context.Background(), client, address)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if pending != 15 {
-		t.Fatalf("pending outgoing = %d, want 15", pending)
-	}
-
-	if w.Address != address {
-		t.Fatal("unexpected wallet address")
-	}
-}
-
-func TestPendingOutgoingHandlesEmptyPool(t *testing.T) {
-	_, address := testWallet(t)
-
-	for _, pendingErr := range []error{
-		status.Error(codes.FailedPrecondition, "no transactions to add"),
-		status.Error(codes.NotFound, "not found"),
-	} {
-		client := &fakeClient{pendingErr: pendingErr}
-
-		pending, err := pendingOutgoing(context.Background(), client, address)
-		if err != nil {
-			t.Fatalf("expected empty pool, got error: %v", err)
-		}
-
-		if pending != 0 {
-			t.Fatalf("pending outgoing = %d, want 0", pending)
-		}
-	}
-}
-
-func TestPendingOutgoingReturnsUnexpectedErrors(t *testing.T) {
-	_, address := testWallet(t)
-
-	client := &fakeClient{pendingErr: status.Error(codes.Internal, "boom")}
-
-	if _, err := pendingOutgoing(context.Background(), client, address); err == nil {
-		t.Fatal("expected unexpected errors to be returned")
-	}
-}
-
 func TestTransactionStatus(t *testing.T) {
 	ctx := context.Background()
 	hash := "0xabc"

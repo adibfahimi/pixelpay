@@ -19,35 +19,6 @@ import (
 // pending block. The node currently exposes the pending pool through
 // GetBlockToMine, so the wallet reuses it instead of maintaining a separate
 // local copy that could drift.
-func pendingOutgoing(ctx context.Context, client pb.BlockchainServiceClient, address string) (int64, error) {
-	res, err := client.GetBlockToMine(ctx, &pb.Empty{})
-	if err != nil {
-		if status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.NotFound {
-			return 0, nil
-		}
-
-		return 0, fmt.Errorf("an error occurred while getting pending transactions: %w", err)
-	}
-
-	if res.Block == nil {
-		return 0, nil
-	}
-
-	pending := int64(0)
-
-	for _, tx := range res.Block.Txs {
-		if utils.IsCoinbaseTx(tx) {
-			continue
-		}
-
-		if utils.AddressesEqual(tx.FromAddress, address) {
-			pending += tx.Amount
-		}
-	}
-
-	return pending, nil
-}
-
 func normalizeNodeAddress(address string) string {
 	address = strings.TrimPrefix(address, "http://")
 	address = strings.TrimPrefix(address, "https://")
@@ -206,7 +177,7 @@ func main() {
 
 	w := wallet.LoadWallet(address)
 
-	balanceRes, err := client.GetBalance(ctx, &pb.AddressRequest{
+	accountRes, err := client.GetAccount(ctx, &pb.AddressRequest{
 		Address: w.Address,
 	})
 
@@ -215,18 +186,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	w.Balance = balanceRes.Balance
-
-	pending, err := pendingOutgoing(ctx, client, w.Address)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-
-	available := w.Balance - pending
-	if available < 0 {
-		available = 0
-	}
+	w.Balance = accountRes.Balance
+	pending := accountRes.Pending
+	available := accountRes.Available
 
 	if *isBalance {
 		fmt.Printf("Address: %s\n", w.Address)

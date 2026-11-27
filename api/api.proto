@@ -12,6 +12,7 @@ service BlockchainService {
   rpc SendTx(Tx) returns (TxResponse) {}
   rpc GetBlockToMine(Empty) returns (BlockToMineResponse) {}
   rpc GetBalance(AddressRequest) returns (BalanceResponse) {}
+  rpc GetAccount(AddressRequest) returns (AccountResponse) {}
 }
 
 message Empty {}
@@ -42,6 +43,13 @@ message TxResponse {
 message AddressRequest { string address = 1; }
 
 message BalanceResponse { int64 balance = 1; }
+
+message AccountResponse {
+  int64 balance = 1;
+  // Pending outgoing amount from this address.
+  int64 pending = 2;
+  int64 available = 3;
+}
 
 message HashRequest { string hash = 1; }
 
