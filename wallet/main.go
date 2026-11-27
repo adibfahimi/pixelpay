@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 
 	pb "github.com/adibfahimi/pixelpay/api"
@@ -21,20 +22,17 @@ func normalizeNodeAddress(address string) string {
 	return address
 }
 
-func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, receiver string) {
+func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, receiver string) (string, error) {
 	if amount <= 0 {
-		fmt.Println("amount must be greater than zero")
-		return
+		return "", fmt.Errorf("amount must be greater than zero")
 	}
 
 	if !utils.IsValidAddress(receiver) {
-		fmt.Println("invalid receiver address")
-		return
+		return "", fmt.Errorf("invalid receiver address")
 	}
 
 	if amount > w.Balance {
-		fmt.Println("you don't have enough balance")
-		return
+		return "", fmt.Errorf("you don't have enough balance")
 	}
 
 	tx := pb.Tx{
@@ -49,19 +47,19 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 	tx.Hash = utils.CalculateTxHash(&tx)
 
 	if err := w.SignTx(&tx); err != nil {
-		log.Fatalf("an error occured while signing tx: %v", err)
+		return "", fmt.Errorf("an error occurred while signing tx: %w", err)
 	}
 
 	res, err := client.SendTx(ctx, &tx)
 	if err != nil {
-		log.Fatalf("an error occured while sending tx: %v", err)
+		return "", fmt.Errorf("an error occurred while sending tx: %w", err)
 	}
 
-	if res.Status == pb.TxResponse_PENDING {
-		fmt.Printf("Transaction sent successfully! tx hash: %s\n", res.TxHash)
-	} else {
-		fmt.Printf("Transaction failed! tx hash: %s\n", res.TxHash)
+	if res.Status != pb.TxResponse_PENDING {
+		return "", fmt.Errorf("transaction failed: %s", res.TxHash)
 	}
+
+	return res.TxHash, nil
 }
 
 func main() {
@@ -90,7 +88,8 @@ func main() {
 	})
 
 	if err != nil {
-		log.Fatalf("an error occured while getting balance: %v", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
 	}
 
 	w.Balance = balanceRes.Balance
@@ -98,7 +97,13 @@ func main() {
 	if *isBalance {
 		fmt.Printf("Your balance is: %d PXL\n", w.Balance)
 	} else if *isSend {
-		SendTransaction(ctx, client, w, *amount, *receiver)
+		txHash, err := SendTransaction(ctx, client, w, *amount, *receiver)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		fmt.Printf("Transaction sent successfully! tx hash: %s\n", txHash)
 	} else {
 		fmt.Println("Command not found :(")
 	}
