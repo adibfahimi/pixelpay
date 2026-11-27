@@ -24,6 +24,10 @@ const (
 	// may be ahead of the node clock.
 	MaxBlockFutureDrift = int64(120)
 
+	// MinBlockInterval is the minimum number of seconds between empty blocks.
+	// Blocks that contain user transactions are not delayed.
+	MinBlockInterval = int64(5)
+
 	// MaxGRPCMessageSize is the largest gRPC message the node accepts or sends.
 	MaxGRPCMessageSize = 4 << 20 // 4 MiB
 )

@@ -21,12 +21,13 @@ import (
 type server struct {
 	pb.UnimplementedBlockchainServiceServer
 
-	mu           sync.Mutex
-	difficulty   int64
-	chain        []*pb.Block
-	pendingBlock *pb.Block
-	miningReward int64
-	chainFile    string
+	mu               sync.Mutex
+	difficulty       int64
+	chain            []*pb.Block
+	pendingBlock     *pb.Block
+	miningReward     int64
+	minBlockInterval int64
+	chainFile        string
 }
 
 func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
@@ -125,12 +126,27 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 	return nil
 }
 
-// canMineLocked reports whether a block can be produced. Empty blocks are only
-// allowed for the first block so that miners can bootstrap their balance
-// without allowing the chain to grow indefinitely on empty blocks. It must be
-// called while holding s.mu.
+// blockIntervalElapsedLocked reports whether enough time has passed since the
+// last block to mine another empty block. It must be called while holding
+// s.mu.
+func (s *server) blockIntervalElapsedLocked() bool {
+	if len(s.chain) == 1 {
+		return true
+	}
+
+	return time.Now().Unix() >= s.getLatestBlock().Timestamp+s.minBlockInterval
+}
+
+// canMineLocked reports whether a block can be produced. Empty blocks are
+// rate limited so the chain cannot grow without bound, while blocks that
+// contain user transactions are produced immediately. It must be called while
+// holding s.mu.
 func (s *server) canMineLocked() bool {
-	return len(s.pendingBlock.Txs) > 0 || len(s.chain) == 1
+	if len(s.pendingBlock.Txs) > 0 {
+		return true
+	}
+
+	return s.blockIntervalElapsedLocked()
 }
 
 func (s *server) GetAllBlocks(ctx context.Context, req *pb.Empty) (*pb.BlocksResponse, error) {
@@ -188,8 +204,16 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 		return nil, status.Error(codes.InvalidArgument, "invalid timestamp")
 	}
 
-	if !s.canMineLocked() {
-		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
+	hasTransactions := false
+	for _, tx := range req.Txs {
+		if !utils.IsCoinbaseTx(tx) {
+			hasTransactions = true
+			break
+		}
+	}
+
+	if !hasTransactions && !s.blockIntervalElapsedLocked() {
+		return nil, status.Error(codes.FailedPrecondition, "block interval has not elapsed")
 	}
 
 	if err := s.validateBlockTxsLocked(req); err != nil {
@@ -246,7 +270,7 @@ func (s *server) GetBlockToMine(ctx context.Context, req *pb.Empty) (*pb.BlockTo
 	defer s.mu.Unlock()
 
 	if !s.canMineLocked() {
-		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
+		return nil, status.Error(codes.FailedPrecondition, "block interval has not elapsed")
 	}
 
 	return &pb.BlockToMineResponse{

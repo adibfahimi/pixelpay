@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/utils"
@@ -370,6 +371,78 @@ func TestIdenticalTransfersWithNanosecondTimestamps(t *testing.T) {
 
 	if balance := mustBalance(t, s, recipient); balance != 14 {
 		t.Fatalf("recipient balance = %d, want 14", balance)
+	}
+}
+
+func TestEmptyBlocksAreRateLimited(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	_, minerAddress := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	s.minBlockInterval = 3600
+
+	if _, err := s.GetBlockToMine(ctx, &pb.Empty{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected empty block to be rate limited, got: %v", err)
+	}
+
+	empty := &pb.Block{
+		PreviousHash: s.getLatestBlock().Hash,
+		Txs:          []*pb.Tx{testCoinbase(t, minerAddress, s.miningReward)},
+		Timestamp:    time.Now().Unix(),
+		Difficulty:   s.difficulty,
+	}
+	if err := utils.MineBlock(empty); err != nil {
+		t.Fatalf("failed to mine empty block: %v", err)
+	}
+
+	if _, err := s.AddBlock(ctx, empty); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected empty block to be rejected, got: %v", err)
+	}
+
+	s.minBlockInterval = 0
+
+	if _, err := s.GetBlockToMine(ctx, &pb.Empty{}); err != nil {
+		t.Fatalf("expected empty block to be available, got: %v", err)
+	}
+
+	if _, err := s.AddBlock(ctx, empty); err != nil {
+		t.Fatalf("expected empty block to be accepted, got: %v", err)
+	}
+
+	if len(s.chain) != 3 {
+		t.Fatalf("chain length = %d, want 3", len(s.chain))
+	}
+}
+
+func TestBlocksWithTransactionsAreNotDelayed(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	s.minBlockInterval = 3600
+
+	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
+	if _, err := s.SendTx(ctx, tx); err != nil {
+		t.Fatalf("failed to send tx: %v", err)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	if balance := mustBalance(t, s, recipient); balance != 10 {
+		t.Fatalf("recipient balance = %d, want 10", balance)
 	}
 }
 

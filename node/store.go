@@ -24,9 +24,10 @@ type persistentState struct {
 
 func newServer(chainFile string) (*server, error) {
 	s := &server{
-		difficulty:   config.DefaultDifficulty,
-		miningReward: config.DefaultMiningReward,
-		chainFile:    chainFile,
+		difficulty:       config.DefaultDifficulty,
+		miningReward:     config.DefaultMiningReward,
+		minBlockInterval: config.MinBlockInterval,
+		chainFile:        chainFile,
 	}
 
 	if err := s.loadState(); err != nil {
