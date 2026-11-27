@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"encoding/binary"
@@ -9,8 +9,8 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
 )
@@ -98,7 +98,7 @@ func (s *server) initGenesis() {
 		Nonce:      1,
 		Difficulty: s.difficulty,
 	}
-	genesis.Hash = utils.CalculateBlockHash(genesis)
+	genesis.Hash = blockchain.CalculateBlockHash(genesis)
 
 	s.chain = []*pb.Block{genesis}
 	s.pendingBlock = newPendingBlock(genesis.Hash, s.difficulty)
@@ -411,7 +411,7 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 		return fmt.Errorf("genesis block difficulty is %d, want %d", genesis.Difficulty, difficulty)
 	}
 
-	if genesis.Hash != utils.CalculateBlockHash(genesis) {
+	if genesis.Hash != blockchain.CalculateBlockHash(genesis) {
 		return fmt.Errorf("genesis block hash is invalid")
 	}
 
@@ -433,7 +433,7 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 			return fmt.Errorf("block %d: difficulty is %d, want %d", i, block.Difficulty, difficulty)
 		}
 
-		if err := utils.IsValidBlock(block); err != nil {
+		if err := blockchain.IsValidBlock(block); err != nil {
 			return fmt.Errorf("block %d: %w", i, err)
 		}
 
@@ -441,7 +441,7 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 		totalFees := int64(0)
 
 		for _, tx := range block.Txs {
-			if !utils.IsCoinbaseTx(tx) {
+			if !blockchain.IsCoinbaseTx(tx) {
 				totalFees += tx.Fee
 			}
 		}
@@ -449,9 +449,9 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 		expectedReward := config.BlockReward(int64(i), miningReward) + totalFees
 
 		for _, tx := range block.Txs {
-			to := utils.NormalizeAddress(tx.ToAddress)
+			to := blockchain.NormalizeAddress(tx.ToAddress)
 
-			if utils.IsCoinbaseTx(tx) {
+			if blockchain.IsCoinbaseTx(tx) {
 				coinbaseCount++
 
 				if coinbaseCount > 1 {
@@ -466,7 +466,7 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 				continue
 			}
 
-			from := utils.NormalizeAddress(tx.FromAddress)
+			from := blockchain.NormalizeAddress(tx.FromAddress)
 
 			if balances[from] < tx.Amount+tx.Fee {
 				return fmt.Errorf("block %d: negative balance for %s", i, from)
@@ -485,7 +485,7 @@ func (s *server) pruneExpiredPendingLocked() (bool, error) {
 		return false, nil
 	}
 
-	now := utils.NowTimestamp()
+	now := blockchain.NowTimestamp()
 	kept := make([]*pb.Tx, 0, len(s.pendingBlock.Txs))
 
 	for _, tx := range s.pendingBlock.Txs {
@@ -542,10 +542,10 @@ func (s *server) restorePendingBlock(pending *pb.Block) (*pb.Block, error) {
 		}
 	}
 
-	now := utils.NowTimestamp()
+	now := blockchain.NowTimestamp()
 
 	for _, tx := range pending.Txs {
-		if utils.IsCoinbaseTx(tx) || known[tx.Hash] {
+		if blockchain.IsCoinbaseTx(tx) || known[tx.Hash] {
 			continue
 		}
 
@@ -553,7 +553,7 @@ func (s *server) restorePendingBlock(pending *pb.Block) (*pb.Block, error) {
 			continue
 		}
 
-		if err := utils.IsValidTx(tx); err != nil {
+		if err := blockchain.IsValidTx(tx); err != nil {
 			return nil, err
 		}
 

@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
-	"github.com/adibfahimi/pixelpay/utils"
-	"github.com/adibfahimi/pixelpay/wallet/wallet"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
+	"github.com/adibfahimi/pixelpay/internal/config"
+	"github.com/adibfahimi/pixelpay/internal/wallet"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	"google.golang.org/grpc"
@@ -92,7 +92,7 @@ func TestSendTransactionSuccess(t *testing.T) {
 		t.Fatal("transaction was not sent")
 	}
 
-	if err := utils.IsValidTx(client.sent); err != nil {
+	if err := blockchain.IsValidTx(client.sent); err != nil {
 		t.Fatalf("sent transaction is invalid: %v", err)
 	}
 

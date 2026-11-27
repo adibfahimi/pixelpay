@@ -8,7 +8,7 @@ RUN go mod download
 COPY . .
 
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
-RUN go build -trimpath -ldflags="-s -w" -o main ./node
+RUN go build -trimpath -ldflags="-s -w" -o main ./cmd/node
 
 FROM alpine:3.22
 

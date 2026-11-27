@@ -1,11 +1,10 @@
-package main
+package node
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"log"
-	"strings"
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
@@ -13,18 +12,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-type stringList []string
-
-func (s *stringList) String() string {
-	return strings.Join(*s, ",")
-}
-
-func (s *stringList) Set(value string) error {
-	*s = append(*s, value)
-
-	return nil
-}
 
 func (s *server) syncFromPeer(address string) error {
 	conn, err := peerclient.Dial(address, peerclient.Options{})

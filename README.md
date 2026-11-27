@@ -96,9 +96,9 @@ The three main components are:
 git clone https://github.com/adibfahimi/pixelpay.git
 cd pixelpay
 
-go build -o pixelpay-node ./node
-go build -o pixelpay-wallet ./wallet
-go build -o pixelpay-miner ./miner
+go build -o pixelpay-node ./cmd/node
+go build -o pixelpay-wallet ./cmd/wallet
+go build -o pixelpay-miner ./cmd/miner
 ```
 
 ### 2. Start the node
@@ -445,30 +445,40 @@ The service is defined in [`api/api.proto`](api/api.proto).
 
 ```text
 .
-├── api/                 Protobuf contract and generated gRPC stubs
-├── config/              Consensus and economy constants
+├── api/                    Protobuf contract and generated gRPC stubs
+├── cmd/
+│   ├── node/               Node entrypoint and flags
+│   ├── wallet/             Wallet CLI entrypoint
+│   └── miner/              Miner CLI entrypoint
 ├── internal/
-│   ├── client/          Shared gRPC dialing, TLS, and token handling
-│   └── secret/          Secure 0600 secret-file reader
-├── miner/               Solo mining loop
-├── node/                gRPC server, BoltDB store, peers, auth, rate limits
-├── utils/               Hashing, Merkle roots, validation, proof of work
-├── wallet/              CLI wallet and encrypted keystore
+│   ├── blockchain/         Hashing, Merkle roots, validation, proof of work
+│   ├── client/             Shared gRPC dialing, TLS, and token handling
+│   ├── config/             Consensus and economy constants
+│   ├── miner/              Solo mining loop
+│   ├── node/               gRPC server, BoltDB store, peers, auth, rate limits
+│   ├── secret/             Secure 0600 secret-file reader
+│   └── wallet/             Key management, encryption, signing
+├── Makefile
 ├── Dockerfile
 └── README.md
 ```
 
 ## Development
 
+Build everything into `bin/`:
+
+```bash
+make build
+```
+
 Run the full verification suite:
 
 ```bash
+make test
+make race
+make vet
+make vuln
 gofmt -l .
-go build ./...
-go vet ./...
-go test ./...
-go test -race ./...
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
 Tests cover block and transaction validation, signatures, proof of work, fees,

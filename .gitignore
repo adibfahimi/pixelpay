@@ -9,6 +9,7 @@ pixelpay-chain.db
 .chain-*.tmp
 
 # built binaries
+bin/
 pixelpay-node
 pixelpay-wallet
 pixelpay-miner

@@ -8,11 +8,11 @@ import (
 	"strings"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	"github.com/adibfahimi/pixelpay/internal/secret"
-	"github.com/adibfahimi/pixelpay/utils"
-	"github.com/adibfahimi/pixelpay/wallet/wallet"
+	"github.com/adibfahimi/pixelpay/internal/wallet"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -37,7 +37,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 		return "", fmt.Errorf("fee must be at least %d", config.MinTxFee)
 	}
 
-	if !utils.IsValidAddress(receiver) {
+	if !blockchain.IsValidAddress(receiver) {
 		return "", fmt.Errorf("invalid receiver address")
 	}
 
@@ -52,11 +52,11 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 		Hash:        "",
 		Amount:      amount,
 		Fee:         fee,
-		Timestamp:   utils.NowTimestamp(),
-		Nonce:       utils.NewNonce(),
+		Timestamp:   blockchain.NowTimestamp(),
+		Nonce:       blockchain.NewNonce(),
 	}
 
-	tx.Hash = utils.CalculateTxHash(&tx)
+	tx.Hash = blockchain.CalculateTxHash(&tx)
 
 	if err := w.SignTx(&tx); err != nil {
 		return "", fmt.Errorf("an error occurred while signing tx: %w", err)

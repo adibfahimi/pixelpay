@@ -6,6 +6,7 @@ wallet.json.tmp
 pixelpay-chain.json
 pixelpay-chain.db
 .chain-*.tmp
+bin/
 pixelpay-node
 pixelpay-wallet
 pixelpay-miner

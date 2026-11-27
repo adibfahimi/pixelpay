@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
+	"github.com/adibfahimi/pixelpay/internal/miner"
 	"github.com/adibfahimi/pixelpay/internal/secret"
-	"github.com/adibfahimi/pixelpay/miner/mine"
-	"github.com/adibfahimi/pixelpay/utils"
 )
 
 func normalizeNodeAddress(address string) string {
@@ -52,7 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if !utils.IsValidAddress(*address) {
+	if !blockchain.IsValidAddress(*address) {
 		fmt.Fprintln(os.Stderr, "error: invalid wallet address")
 		os.Exit(1)
 	}
@@ -93,5 +93,5 @@ func main() {
 	client := pb.NewBlockchainServiceClient(conn)
 
 	fmt.Println("start solo mining")
-	mine.MineSolo(client, *address)
+	miner.MineSolo(client, *address)
 }

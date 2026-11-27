@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"path/filepath"
@@ -6,7 +6,7 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
 )
 
 func TestAdoptChainFromPeer(t *testing.T) {
@@ -85,7 +85,7 @@ func TestAdoptChainTieBreak(t *testing.T) {
 			Difficulty:   1,
 		}
 
-		if err := utils.MineBlock(block); err != nil {
+		if err := blockchain.MineBlock(block); err != nil {
 			t.Fatalf("failed to mine fork: %v", err)
 		}
 

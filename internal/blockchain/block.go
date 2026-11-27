@@ -1,4 +1,4 @@
-package utils
+package blockchain
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 

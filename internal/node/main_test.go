@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	"google.golang.org/grpc/codes"
@@ -44,15 +44,15 @@ func testKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 }
 
 func testSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64) *pb.Tx {
-	return testSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
+	return testSignedTxAt(t, key, from, to, amount, blockchain.NowTimestamp())
 }
 
 func testSignedTxFee(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64, fee int64) *pb.Tx {
 	t.Helper()
 
-	tx := testSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
+	tx := testSignedTxAt(t, key, from, to, amount, blockchain.NowTimestamp())
 	tx.Fee = fee
-	tx.Hash = utils.CalculateTxHash(tx)
+	tx.Hash = blockchain.CalculateTxHash(tx)
 
 	signature, err := crypto.Sign(hexutil.MustDecode(tx.Hash), key)
 	if err != nil {
@@ -71,10 +71,10 @@ func testSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string,
 		ToAddress:   to,
 		Amount:      amount,
 		Timestamp:   timestamp,
-		Nonce:       utils.NewNonce(),
+		Nonce:       blockchain.NewNonce(),
 		Fee:         config.MinTxFee,
 	}
-	tx.Hash = utils.CalculateTxHash(tx)
+	tx.Hash = blockchain.CalculateTxHash(tx)
 
 	signature, err := crypto.Sign(hexutil.MustDecode(tx.Hash), key)
 	if err != nil {
@@ -92,10 +92,10 @@ func testCoinbase(t *testing.T, to string, amount int64) *pb.Tx {
 	tx := &pb.Tx{
 		ToAddress: to,
 		Amount:    amount,
-		Timestamp: utils.NowTimestamp(),
-		Nonce:     utils.NewNonce(),
+		Timestamp: blockchain.NowTimestamp(),
+		Nonce:     blockchain.NewNonce(),
 	}
-	tx.Hash = utils.CalculateTxHash(tx)
+	tx.Hash = blockchain.CalculateTxHash(tx)
 
 	return tx
 }
@@ -106,7 +106,7 @@ func coinbaseAmount(t *testing.T, s *server, txs []*pb.Tx) int64 {
 	amount := config.BlockReward(int64(len(s.chain)), s.miningReward)
 
 	for _, tx := range txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			amount += tx.Fee
 		}
 	}
@@ -128,7 +128,7 @@ func mustGetBlockToMine(t *testing.T, s *server) *pb.Block {
 func mustAddBlock(t *testing.T, s *server, block *pb.Block) {
 	t.Helper()
 
-	if err := utils.MineBlock(block); err != nil {
+	if err := blockchain.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
@@ -274,7 +274,7 @@ func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 	block := mustGetBlockToMine(t, s)
 	block.Txs = []*pb.Tx{unknown, testCoinbase(t, minerAddress, coinbaseAmount(t, s, []*pb.Tx{unknown}))}
 
-	if err := utils.MineBlock(block); err != nil {
+	if err := blockchain.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
@@ -301,7 +301,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 
 	wrongReward := mustGetBlockToMine(t, s)
 	wrongReward.Txs = append(wrongReward.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, wrongReward.Txs)+1))
-	if err := utils.MineBlock(wrongReward); err != nil {
+	if err := blockchain.MineBlock(wrongReward); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
@@ -311,7 +311,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 	wrongDifficulty := mustGetBlockToMine(t, s)
 	wrongDifficulty.Difficulty = 2
 	wrongDifficulty.Txs = append(wrongDifficulty.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, wrongDifficulty.Txs)))
-	if err := utils.MineBlock(wrongDifficulty); err != nil {
+	if err := blockchain.MineBlock(wrongDifficulty); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
@@ -383,7 +383,7 @@ func TestIdenticalTransfersWithNanosecondTimestamps(t *testing.T) {
 	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
-	timestamp := utils.NowTimestamp()
+	timestamp := blockchain.NowTimestamp()
 	first := testSignedTxAt(t, minerKey, minerAddress, recipient, 7, timestamp)
 	second := testSignedTxAt(t, minerKey, minerAddress, recipient, 7, timestamp+1)
 
@@ -434,7 +434,7 @@ func TestEmptyBlocksAreRateLimited(t *testing.T) {
 		Timestamp:    time.Now().Unix(),
 		Difficulty:   s.difficulty,
 	}
-	if err := utils.MineBlock(empty); err != nil {
+	if err := blockchain.MineBlock(empty); err != nil {
 		t.Fatalf("failed to mine empty block: %v", err)
 	}
 
@@ -492,7 +492,7 @@ func TestSendTxRejectsExpiredAndFutureTransactions(t *testing.T) {
 	_, to := testKey(t)
 
 	expired := testSignedTxAt(t, key, from, to, 10,
-		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+		blockchain.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
 
 	_, err := s.SendTx(ctx, expired)
 	requireCode(t, err, codes.InvalidArgument)
@@ -501,7 +501,7 @@ func TestSendTxRejectsExpiredAndFutureTransactions(t *testing.T) {
 	}
 
 	future := testSignedTxAt(t, key, from, to, 10,
-		utils.NowTimestamp()+int64(config.MaxTxFutureDrift)+int64(time.Second))
+		blockchain.NowTimestamp()+int64(config.MaxTxFutureDrift)+int64(time.Second))
 
 	_, err = s.SendTx(ctx, future)
 	requireCode(t, err, codes.InvalidArgument)
@@ -523,7 +523,7 @@ func TestGetBlockToMinePrunesExpiredTransactions(t *testing.T) {
 	mustAddBlock(t, s, bootstrap)
 
 	expired := testSignedTxAt(t, key, from, to, 10,
-		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+		blockchain.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
 
 	s.mu.Lock()
 	s.pendingBlock.Txs = []*pb.Tx{expired}
@@ -700,7 +700,7 @@ func TestSubmitBlockAcceptsPeerBlock(t *testing.T) {
 	}
 	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 
-	if err := utils.MineBlock(block); err != nil {
+	if err := blockchain.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine peer block: %v", err)
 	}
 

@@ -1,4 +1,4 @@
-package mine
+package miner
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -58,14 +58,14 @@ func MineSolo(client pb.BlockchainServiceClient, address string) {
 			Signature:   "",
 			Hash:        "",
 			Amount:      res.Reward,
-			Timestamp:   utils.NowTimestamp(),
-			Nonce:       utils.NewNonce(),
+			Timestamp:   blockchain.NowTimestamp(),
+			Nonce:       blockchain.NewNonce(),
 		}
 
-		coinbaseTx.Hash = utils.CalculateTxHash(coinbaseTx)
+		coinbaseTx.Hash = blockchain.CalculateTxHash(coinbaseTx)
 		block.Txs = append(block.Txs, coinbaseTx)
 
-		if err := utils.MineBlock(block); err != nil {
+		if err := blockchain.MineBlock(block); err != nil {
 			log.Printf("Error mining block: %v\n", err)
 			time.Sleep(retrySleep)
 			continue

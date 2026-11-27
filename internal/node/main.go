@@ -1,24 +1,18 @@
-package main
+package node
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"log"
-	"net"
-	"os"
 	"sort"
 	"sync"
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
-	"github.com/adibfahimi/pixelpay/internal/secret"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	bolt "go.etcd.io/bbolt"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -62,11 +56,11 @@ func (s *server) balanceLocked(address string) int64 {
 
 	for _, block := range s.chain {
 		for _, tx := range block.Txs {
-			if utils.AddressesEqual(tx.FromAddress, address) {
+			if blockchain.AddressesEqual(tx.FromAddress, address) {
 				balance -= tx.Amount + tx.Fee
 			}
 
-			if utils.AddressesEqual(tx.ToAddress, address) {
+			if blockchain.AddressesEqual(tx.ToAddress, address) {
 				balance += tx.Amount
 			}
 		}
@@ -110,7 +104,7 @@ func (s *server) validateBlockTxsLocked(block *pb.Block, requirePending bool) er
 	totalFees := int64(0)
 
 	for _, tx := range block.Txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			totalFees += tx.Fee
 		}
 	}
@@ -118,9 +112,9 @@ func (s *server) validateBlockTxsLocked(block *pb.Block, requirePending bool) er
 	expectedReward := config.BlockReward(int64(len(s.chain)), s.miningReward) + totalFees
 
 	for _, tx := range block.Txs {
-		to := utils.NormalizeAddress(tx.ToAddress)
+		to := blockchain.NormalizeAddress(tx.ToAddress)
 
-		if utils.IsCoinbaseTx(tx) {
+		if blockchain.IsCoinbaseTx(tx) {
 			coinbaseCount++
 
 			if coinbaseCount > 1 {
@@ -145,7 +139,7 @@ func (s *server) validateBlockTxsLocked(block *pb.Block, requirePending bool) er
 
 		delete(pending, tx.Hash)
 
-		from := utils.NormalizeAddress(tx.FromAddress)
+		from := blockchain.NormalizeAddress(tx.FromAddress)
 
 		if balanceOf(from) < tx.Amount+tx.Fee {
 			return fmt.Errorf("insufficient balance for %s", tx.FromAddress)
@@ -218,7 +212,7 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 
 	// Stateless validation (hash, proof of work and signatures) can be done
 	// without holding the node lock.
-	if err := utils.IsValidBlock(req); err != nil {
+	if err := blockchain.IsValidBlock(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
@@ -241,7 +235,7 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 
 	hasTransactions := false
 	for _, tx := range req.Txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			hasTransactions = true
 			break
 		}
@@ -257,7 +251,7 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 
 	included := make(map[string]bool, len(req.Txs))
 	for _, tx := range req.Txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			included[tx.Hash] = true
 		}
 	}
@@ -318,7 +312,7 @@ func (s *server) pruneInvalidPendingLocked() error {
 	kept := make([]*pb.Tx, 0, len(s.pendingBlock.Txs))
 
 	for _, tx := range s.pendingBlock.Txs {
-		from := utils.NormalizeAddress(tx.FromAddress)
+		from := blockchain.NormalizeAddress(tx.FromAddress)
 
 		if balanceOf(from) < tx.Amount+tx.Fee {
 			continue
@@ -349,7 +343,7 @@ func (s *server) SubmitBlock(ctx context.Context, req *pb.Block) (*pb.SubmitBloc
 		return nil, status.Error(codes.InvalidArgument, "block is required")
 	}
 
-	if err := utils.IsValidBlock(req); err != nil {
+	if err := blockchain.IsValidBlock(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
@@ -382,7 +376,7 @@ func (s *server) SubmitBlock(ctx context.Context, req *pb.Block) (*pb.SubmitBloc
 
 	included := make(map[string]bool, len(req.Txs))
 	for _, tx := range req.Txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			included[tx.Hash] = true
 		}
 	}
@@ -461,7 +455,7 @@ func pendingFees(pending *pb.Block) int64 {
 	total := int64(0)
 
 	for _, tx := range pending.Txs {
-		if !utils.IsCoinbaseTx(tx) {
+		if !blockchain.IsCoinbaseTx(tx) {
 			total += tx.Fee
 		}
 	}
@@ -474,7 +468,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 		return nil, status.Error(codes.InvalidArgument, "transaction is required")
 	}
 
-	now := utils.NowTimestamp()
+	now := blockchain.NowTimestamp()
 
 	if req.Timestamp < now-int64(config.MaxTxAge) {
 		return nil, status.Error(codes.InvalidArgument, "transaction has expired")
@@ -484,7 +478,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 		return nil, status.Error(codes.InvalidArgument, "transaction timestamp is too far in the future")
 	}
 
-	if err := utils.IsValidTx(req); err != nil {
+	if err := blockchain.IsValidTx(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
@@ -509,7 +503,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 	pendingForSender := 0
 
 	for _, tx := range s.pendingBlock.Txs {
-		if utils.AddressesEqual(tx.FromAddress, req.FromAddress) {
+		if blockchain.AddressesEqual(tx.FromAddress, req.FromAddress) {
 			pendingForSender++
 			balance -= tx.Amount + tx.Fee
 		}
@@ -571,7 +565,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 }
 
 func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.BalanceResponse, error) {
-	if req == nil || !utils.IsValidAddress(req.Address) {
+	if req == nil || !blockchain.IsValidAddress(req.Address) {
 		return nil, status.Error(codes.InvalidArgument, "invalid address")
 	}
 
@@ -584,7 +578,7 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 }
 
 func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.AccountResponse, error) {
-	if req == nil || !utils.IsValidAddress(req.Address) {
+	if req == nil || !blockchain.IsValidAddress(req.Address) {
 		return nil, status.Error(codes.InvalidArgument, "invalid address")
 	}
 
@@ -595,7 +589,7 @@ func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.Ac
 	pending := int64(0)
 
 	for _, tx := range s.pendingBlock.Txs {
-		if !utils.IsCoinbaseTx(tx) && utils.AddressesEqual(tx.FromAddress, req.Address) {
+		if !blockchain.IsCoinbaseTx(tx) && blockchain.AddressesEqual(tx.FromAddress, req.Address) {
 			pending += tx.Amount + tx.Fee
 		}
 	}
@@ -610,96 +604,4 @@ func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.Ac
 		Pending:   pending,
 		Available: available,
 	}, nil
-}
-
-func main() {
-	chainFile := flag.String("data", "pixelpay-chain.db", "path to the chain database file")
-	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
-	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback listening without authentication")
-	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
-	var peers stringList
-	flag.Var(&peers, "peer", "peer node to sync and gossip with (repeatable)")
-	peerInterval := flag.Duration("peer-interval", 30*time.Second, "peer sync interval")
-	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
-	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
-	authToken := flag.String("auth-token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token required from clients")
-	authTokenFile := flag.String("auth-token-file", "", "read the bearer token from a file")
-
-	flag.Parse()
-
-	if *authTokenFile != "" {
-		value, err := secret.ReadFile(*authTokenFile)
-		if err != nil {
-			log.Fatalf("failed to read auth token file: %v", err)
-		}
-
-		*authToken = value
-	}
-
-	tlsConfigured := *tlsCert != "" || *tlsKey != ""
-
-	if (*tlsCert == "") != (*tlsKey == "") {
-		log.Fatal("both -tls-cert and -tls-key are required to enable TLS")
-	}
-
-	if *authToken != "" && !tlsConfigured {
-		log.Fatal("auth token requires TLS; set -tls-cert and -tls-key")
-	}
-
-	if err := validateListenAddress(*listenAddress, tlsConfigured, *authToken, *allowInsecure); err != nil {
-		log.Fatal(err)
-	}
-
-	if *allowInsecure && !tlsConfigured && *authToken == "" {
-		log.Printf("WARNING: listening on %s without TLS or authentication", *listenAddress)
-	}
-
-	s, err := newServerWithDifficulty(*chainFile, *difficulty)
-	if err != nil {
-		log.Fatalf("failed to load chain: %v", err)
-	}
-	defer s.Close()
-
-	s.peers = peers
-
-	for _, peer := range peers {
-		log.Printf("syncing and gossiping with peer %s every %s", peer, *peerInterval)
-		go s.syncLoop(peer, *peerInterval)
-	}
-
-	lis, err := net.Listen("tcp", *listenAddress)
-	if err != nil {
-		log.Fatalf("failed to listen: %v", err)
-	}
-
-	limiter := newRateLimiter(config.RateLimitPerSecond, config.RateLimitBurst)
-
-	options := []grpc.ServerOption{
-		grpc.MaxRecvMsgSize(config.MaxGRPCMessageSize),
-		grpc.MaxSendMsgSize(config.MaxGRPCMessageSize),
-		grpc.MaxConcurrentStreams(100),
-		grpc.ChainUnaryInterceptor(
-			limiter.unaryInterceptor,
-			tokenAuthInterceptor(*authToken),
-		),
-	}
-
-	if tlsConfigured {
-		transportCredentials, err := credentials.NewServerTLSFromFile(*tlsCert, *tlsKey)
-		if err != nil {
-			log.Fatalf("failed to configure TLS: %v", err)
-		}
-
-		options = append(options, grpc.Creds(transportCredentials))
-	}
-
-	grpcServer := grpc.NewServer(options...)
-
-	pb.RegisterBlockchainServiceServer(grpcServer, s)
-
-	log.Printf("server listening at %v (height %d, difficulty %d, reward %d, tls %v, auth %v)",
-		lis.Addr(), len(s.chain), s.difficulty, s.miningReward, tlsConfigured, *authToken != "")
-	if err := grpcServer.Serve(lis); err != nil {
-		log.Fatalf("failed to serve: %v", err)
-	}
 }

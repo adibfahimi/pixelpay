@@ -1,4 +1,4 @@
-package utils_test
+package blockchain_test
 
 import (
 	"math/big"
@@ -7,8 +7,8 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
-	"github.com/adibfahimi/pixelpay/config"
-	"github.com/adibfahimi/pixelpay/utils"
+	"github.com/adibfahimi/pixelpay/internal/blockchain"
+	"github.com/adibfahimi/pixelpay/internal/config"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 	"google.golang.org/protobuf/proto"
@@ -25,10 +25,10 @@ func testBlock(t *testing.T, difficulty int64) *pb.Block {
 	coinbase := &pb.Tx{
 		ToAddress: minerAddress,
 		Amount:    50,
-		Timestamp: utils.NowTimestamp(),
-		Nonce:     utils.NewNonce(),
+		Timestamp: blockchain.NowTimestamp(),
+		Nonce:     blockchain.NewNonce(),
 	}
-	coinbase.Hash = utils.CalculateTxHash(coinbase)
+	coinbase.Hash = blockchain.CalculateTxHash(coinbase)
 
 	block := &pb.Block{
 		PreviousHash: "0x" + strings.Repeat("1", 64),
@@ -37,7 +37,7 @@ func testBlock(t *testing.T, difficulty int64) *pb.Block {
 		Difficulty:   difficulty,
 	}
 
-	if err := utils.MineBlock(block); err != nil {
+	if err := blockchain.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
@@ -47,31 +47,31 @@ func testBlock(t *testing.T, difficulty int64) *pb.Block {
 func TestMineAndValidateBlock(t *testing.T) {
 	block := testBlock(t, 1)
 
-	if err := utils.IsValidBlock(block); err != nil {
+	if err := blockchain.IsValidBlock(block); err != nil {
 		t.Fatalf("expected valid block, got: %v", err)
 	}
 
 	// A different merkle root must invalidate the block.
 	tamperedMerkle := proto.Clone(block).(*pb.Block)
 	tamperedMerkle.MerkleRoot = "deadbeef"
-	if err := utils.IsValidBlock(tamperedMerkle); err == nil {
+	if err := blockchain.IsValidBlock(tamperedMerkle); err == nil {
 		t.Fatal("expected invalid merkle root to be rejected")
 	}
 
 	// Changing the declared difficulty must invalidate the block hash.
 	tooHard := proto.Clone(block).(*pb.Block)
 	tooHard.Difficulty = 32
-	if err := utils.IsValidBlock(tooHard); err == nil {
+	if err := blockchain.IsValidBlock(tooHard); err == nil {
 		t.Fatal("expected block with modified difficulty to be rejected")
 	}
 
 	// Multiple coinbase transactions are not allowed.
 	multiCoinbase := proto.Clone(block).(*pb.Block)
 	multiCoinbase.Txs = append(append([]*pb.Tx{}, block.Txs...), block.Txs[len(block.Txs)-1])
-	if err := utils.MineBlock(multiCoinbase); err != nil {
+	if err := blockchain.MineBlock(multiCoinbase); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
-	if err := utils.IsValidBlock(multiCoinbase); err == nil {
+	if err := blockchain.IsValidBlock(multiCoinbase); err == nil {
 		t.Fatal("expected multiple coinbase transactions to be rejected")
 	}
 
@@ -88,21 +88,21 @@ func TestMineAndValidateBlock(t *testing.T) {
 
 	badSignatureBlock := proto.Clone(block).(*pb.Block)
 	badSignatureBlock.Txs = []*pb.Tx{badSignatureTx, block.Txs[1]}
-	if err := utils.IsValidBlock(badSignatureBlock); err == nil {
+	if err := blockchain.IsValidBlock(badSignatureBlock); err == nil {
 		t.Fatal("expected block with invalid signature to be rejected")
 	}
 }
 
 func TestTargetForDifficulty(t *testing.T) {
-	if _, err := utils.TargetForDifficulty(0); err == nil {
+	if _, err := blockchain.TargetForDifficulty(0); err == nil {
 		t.Fatal("expected difficulty 0 to be rejected")
 	}
 
-	if _, err := utils.TargetForDifficulty(65); err == nil {
+	if _, err := blockchain.TargetForDifficulty(65); err == nil {
 		t.Fatal("expected difficulty above the maximum to be rejected")
 	}
 
-	target, err := utils.TargetForDifficulty(1)
+	target, err := blockchain.TargetForDifficulty(1)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -118,15 +118,15 @@ func TestIsValidBlockRejectsExpiredTransaction(t *testing.T) {
 	_, recipient := newKey(t)
 
 	expired := newSignedTxAt(t, minerKey, minerAddress, recipient, 10,
-		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+		blockchain.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
 
 	coinbase := &pb.Tx{
 		ToAddress: minerAddress,
 		Amount:    50,
-		Timestamp: utils.NowTimestamp(),
-		Nonce:     utils.NewNonce(),
+		Timestamp: blockchain.NowTimestamp(),
+		Nonce:     blockchain.NewNonce(),
 	}
-	coinbase.Hash = utils.CalculateTxHash(coinbase)
+	coinbase.Hash = blockchain.CalculateTxHash(coinbase)
 
 	block := &pb.Block{
 		PreviousHash: "0x" + strings.Repeat("1", 64),
@@ -135,11 +135,11 @@ func TestIsValidBlockRejectsExpiredTransaction(t *testing.T) {
 		Difficulty:   1,
 	}
 
-	if err := utils.MineBlock(block); err != nil {
+	if err := blockchain.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
 
-	if err := utils.IsValidBlock(block); err == nil || !strings.Contains(err.Error(), "expired") {
+	if err := blockchain.IsValidBlock(block); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expected expired transaction to be rejected, got: %v", err)
 	}
 }
@@ -147,12 +147,12 @@ func TestIsValidBlockRejectsExpiredTransaction(t *testing.T) {
 func TestIsValidBlockHash(t *testing.T) {
 	block := testBlock(t, 1)
 
-	if err := utils.IsValidBlockHash(block.Hash, 1); err != nil {
+	if err := blockchain.IsValidBlockHash(block.Hash, 1); err != nil {
 		t.Fatalf("expected mined hash to be valid: %v", err)
 	}
 
 	tooHard := "0x" + strings.Repeat("f", 64)
-	if err := utils.IsValidBlockHash(tooHard, 1); err == nil {
+	if err := blockchain.IsValidBlockHash(tooHard, 1); err == nil {
 		t.Fatal("expected hash above the target to be rejected")
 	}
 }
