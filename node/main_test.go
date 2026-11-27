@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/utils"
@@ -39,13 +38,17 @@ func testKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 }
 
 func testSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64) *pb.Tx {
+	return testSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
+}
+
+func testSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64, timestamp int64) *pb.Tx {
 	t.Helper()
 
 	tx := &pb.Tx{
 		FromAddress: from,
 		ToAddress:   to,
 		Amount:      amount,
-		Timestamp:   time.Now().Unix(),
+		Timestamp:   timestamp,
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -65,7 +68,7 @@ func testCoinbase(t *testing.T, to string, amount int64) *pb.Tx {
 	tx := &pb.Tx{
 		ToAddress: to,
 		Amount:    amount,
-		Timestamp: time.Now().Unix(),
+		Timestamp: utils.NowTimestamp(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -298,6 +301,46 @@ func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 		if balance := mustBalance(t, s, address); balance != 144 {
 			t.Fatalf("balance for %s = %d, want 144", address, balance)
 		}
+	}
+}
+
+func TestIdenticalTransfersWithNanosecondTimestamps(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	minerKey, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	timestamp := utils.NowTimestamp()
+	first := testSignedTxAt(t, minerKey, minerAddress, recipient, 7, timestamp)
+	second := testSignedTxAt(t, minerKey, minerAddress, recipient, 7, timestamp+1)
+
+	if first.Hash == second.Hash {
+		t.Fatal("expected identical transfers with different timestamps to have different hashes")
+	}
+
+	if _, err := s.SendTx(ctx, first); err != nil {
+		t.Fatalf("failed to send first tx: %v", err)
+	}
+
+	if _, err := s.SendTx(ctx, second); err != nil {
+		t.Fatalf("failed to send second identical tx: %v", err)
+	}
+
+	block := mustGetBlockToMine(t, s)
+	if len(block.Txs) != 2 {
+		t.Fatalf("pending tx count = %d, want 2", len(block.Txs))
+	}
+
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, block)
+
+	if balance := mustBalance(t, s, recipient); balance != 14 {
+		t.Fatalf("recipient balance = %d, want 14", balance)
 	}
 }
 

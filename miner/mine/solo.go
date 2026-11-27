@@ -41,7 +41,7 @@ func MineSolo(client pb.BlockchainServiceClient, address string) {
 			Signature:   "",
 			Hash:        "",
 			Amount:      res.Reward,
-			Timestamp:   time.Now().Unix(),
+			Timestamp:   utils.NowTimestamp(),
 		}
 
 		coinbaseTx.Hash = utils.CalculateTxHash(coinbaseTx)

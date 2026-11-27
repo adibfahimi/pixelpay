@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -30,6 +31,13 @@ func NormalizeAddress(address string) string {
 // AddressesEqual reports whether two address strings refer to the same account.
 func AddressesEqual(a string, b string) bool {
 	return NormalizeAddress(a) == NormalizeAddress(b)
+}
+
+// NowTimestamp returns a transaction timestamp with nanosecond precision.
+// Seconds are not enough to distinguish two otherwise identical payments, so
+// using nanoseconds here avoids otherwise valid transactions colliding.
+func NowTimestamp() int64 {
+	return time.Now().UnixNano()
 }
 
 // CalculateTxHash returns the canonical hash of a transaction. Each string

@@ -21,6 +21,7 @@ message Tx {
   string from_address = 2;
   string to_address = 3;
   int64 amount = 4;
+  // Unix timestamp in nanoseconds.
   int64 timestamp = 5;
   string signature = 6;
 }
@@ -45,6 +46,7 @@ message HashRequest { string hash = 1; }
 message Block {
   string hash = 1;
   repeated Tx txs = 2;
+  // Unix timestamp in seconds.
   int64 timestamp = 3;
   int64 nonce = 4;
   string previous_hash = 5;

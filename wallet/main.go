@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/utils"
@@ -44,7 +43,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 		Signature:   "",
 		Hash:        "",
 		Amount:      amount,
-		Timestamp:   time.Now().Unix(),
+		Timestamp:   utils.NowTimestamp(),
 	}
 
 	tx.Hash = utils.CalculateTxHash(&tx)

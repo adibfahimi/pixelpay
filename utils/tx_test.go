@@ -135,6 +135,18 @@ func TestCalculateTxHashIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+func TestTransactionTimestampIsPartOfHash(t *testing.T) {
+	_, from := newKey(t)
+	_, to := newKey(t)
+
+	first := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100}
+	second := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 101}
+
+	if utils.CalculateTxHash(first) == utils.CalculateTxHash(second) {
+		t.Fatal("expected timestamps to produce different transaction hashes")
+	}
+}
+
 func TestIsValidAddress(t *testing.T) {
 	_, valid := newKey(t)
 
