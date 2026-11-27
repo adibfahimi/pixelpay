@@ -12,7 +12,7 @@ import (
 	"github.com/adibfahimi/pixelpay/utils"
 )
 
-const stateVersion = 1
+const stateVersion = 2
 
 type persistentState struct {
 	Version      int         `json:"version"`
@@ -70,6 +70,10 @@ func (s *server) loadState() error {
 	var state persistentState
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("decode chain file %s: %w", s.chainFile, err)
+	}
+
+	if state.Version != stateVersion {
+		return fmt.Errorf("unsupported chain state version %d in %s (want %d); remove the file to start a new chain", state.Version, s.chainFile, stateVersion)
 	}
 
 	if state.Difficulty > 0 {
@@ -215,8 +219,14 @@ func (s *server) restorePendingBlock(pending *pb.Block) (*pb.Block, error) {
 		}
 	}
 
+	now := utils.NowTimestamp()
+
 	for _, tx := range pending.Txs {
 		if utils.IsCoinbaseTx(tx) || known[tx.Hash] {
+			continue
+		}
+
+		if tx.Timestamp < now-int64(config.MaxTxAge) || tx.Timestamp > now+int64(config.MaxTxFutureDrift) {
 			continue
 		}
 

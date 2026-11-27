@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -50,6 +51,7 @@ func testSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string,
 		ToAddress:   to,
 		Amount:      amount,
 		Timestamp:   timestamp,
+		Nonce:       utils.NewNonce(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -70,6 +72,7 @@ func testCoinbase(t *testing.T, to string, amount int64) *pb.Tx {
 		ToAddress: to,
 		Amount:    amount,
 		Timestamp: utils.NowTimestamp(),
+		Nonce:     utils.NewNonce(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -443,6 +446,32 @@ func TestBlocksWithTransactionsAreNotDelayed(t *testing.T) {
 
 	if balance := mustBalance(t, s, recipient); balance != 10 {
 		t.Fatalf("recipient balance = %d, want 10", balance)
+	}
+}
+
+func TestSendTxRejectsExpiredAndFutureTransactions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	key, from := testKey(t)
+	_, to := testKey(t)
+
+	expired := testSignedTxAt(t, key, from, to, 10,
+		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+
+	_, err := s.SendTx(ctx, expired)
+	requireCode(t, err, codes.InvalidArgument)
+	if !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("expected an expiry error, got: %v", err)
+	}
+
+	future := testSignedTxAt(t, key, from, to, 10,
+		utils.NowTimestamp()+int64(config.MaxTxFutureDrift)+int64(time.Second))
+
+	_, err = s.SendTx(ctx, future)
+	requireCode(t, err, codes.InvalidArgument)
+	if !strings.Contains(err.Error(), "future") {
+		t.Fatalf("expected a future timestamp error, got: %v", err)
 	}
 }
 

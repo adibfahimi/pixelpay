@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -100,6 +101,23 @@ func TestPersistenceCreatesGenesisFile(t *testing.T) {
 
 	if state.Version != stateVersion {
 		t.Fatalf("state version = %d, want %d", state.Version, stateVersion)
+	}
+}
+
+func TestPersistenceRejectsOldStateVersion(t *testing.T) {
+	chainFile := filepath.Join(t.TempDir(), "chain.json")
+
+	if err := os.WriteFile(chainFile, []byte(`{"version":1}`), 0o644); err != nil {
+		t.Fatalf("failed to write old state file: %v", err)
+	}
+
+	_, err := newServer(chainFile)
+	if err == nil {
+		t.Fatal("expected old state version to be rejected")
+	}
+
+	if !strings.Contains(err.Error(), "version") {
+		t.Fatalf("expected a version error, got: %v", err)
 	}
 }
 

@@ -77,6 +77,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 		Hash:        "",
 		Amount:      amount,
 		Timestamp:   utils.NowTimestamp(),
+		Nonce:       utils.NewNonce(),
 	}
 
 	tx.Hash = utils.CalculateTxHash(&tx)

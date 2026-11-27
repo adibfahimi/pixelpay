@@ -1,12 +1,15 @@
 package utils
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 )
@@ -40,6 +43,22 @@ func NowTimestamp() int64 {
 	return time.Now().UnixNano()
 }
 
+// NewNonce returns a random non-zero 64-bit transaction nonce.
+func NewNonce() uint64 {
+	var buffer [8]byte
+
+	for {
+		if _, err := rand.Read(buffer[:]); err != nil {
+			panic(fmt.Sprintf("failed to generate nonce: %v", err))
+		}
+
+		nonce := binary.BigEndian.Uint64(buffer[:])
+		if nonce != 0 {
+			return nonce
+		}
+	}
+}
+
 // CalculateTxHash returns the canonical hash of a transaction. Each string
 // field is length prefixed so that concatenating different values can never
 // produce the same payload.
@@ -47,10 +66,11 @@ func CalculateTxHash(tx *pb.Tx) string {
 	from := NormalizeAddress(tx.FromAddress)
 	to := NormalizeAddress(tx.ToAddress)
 
-	payload := fmt.Sprintf("%d:%s|%d:%s|%d|%d",
+	payload := fmt.Sprintf("%s|%d:%s|%d:%s|%d|%d|%d",
+		config.ChainID,
 		len(from), from,
 		len(to), to,
-		tx.Amount, tx.Timestamp,
+		tx.Amount, tx.Timestamp, tx.Nonce,
 	)
 
 	return crypto.Keccak256Hash([]byte(payload)).Hex()
@@ -113,6 +133,10 @@ func IsValidTx(tx *pb.Tx) error {
 
 	if tx.Amount <= 0 {
 		return fmt.Errorf("invalid transaction: amount is invalid")
+	}
+
+	if tx.Nonce == 0 {
+		return fmt.Errorf("invalid transaction: nonce is invalid")
 	}
 
 	if tx.Signature == "" {

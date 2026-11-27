@@ -284,6 +284,16 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 		return nil, status.Error(codes.InvalidArgument, "transaction is required")
 	}
 
+	now := utils.NowTimestamp()
+
+	if req.Timestamp < now-int64(config.MaxTxAge) {
+		return nil, status.Error(codes.InvalidArgument, "transaction has expired")
+	}
+
+	if req.Timestamp > now+int64(config.MaxTxFutureDrift) {
+		return nil, status.Error(codes.InvalidArgument, "transaction timestamp is too far in the future")
+	}
+
 	if err := utils.IsValidTx(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}

@@ -1,8 +1,20 @@
 package config
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 const (
+	// ChainID domain-separates signatures and hashes from other networks.
+	ChainID = "pixelpay-v1"
+
+	// MaxTxAge is how old a transaction may be when it is submitted.
+	MaxTxAge = 24 * time.Hour
+
+	// MaxTxFutureDrift is how far in the future a transaction timestamp may be.
+	MaxTxFutureDrift = 10 * time.Minute
+
 	// MaxNonce is the highest nonce a miner will try before giving up.
 	MaxNonce = int64(math.MaxInt64)
 

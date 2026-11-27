@@ -24,7 +24,8 @@ func testBlock(t *testing.T, difficulty int64) *pb.Block {
 	coinbase := &pb.Tx{
 		ToAddress: minerAddress,
 		Amount:    50,
-		Timestamp: time.Now().Unix(),
+		Timestamp: utils.NowTimestamp(),
+		Nonce:     utils.NewNonce(),
 	}
 	coinbase.Hash = utils.CalculateTxHash(coinbase)
 

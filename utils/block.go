@@ -15,7 +15,8 @@ import (
 // CalculateBlockHash returns the canonical hash of a block. String fields are
 // length prefixed to avoid ambiguous concatenations.
 func CalculateBlockHash(b *pb.Block) string {
-	payload := fmt.Sprintf("%d:%s|%d:%s|%d|%d|%d",
+	payload := fmt.Sprintf("%s|%d:%s|%d:%s|%d|%d|%d",
+		config.ChainID,
 		len(b.PreviousHash), b.PreviousHash,
 		len(b.MerkleRoot), b.MerkleRoot,
 		b.Timestamp, b.Nonce, b.Difficulty,

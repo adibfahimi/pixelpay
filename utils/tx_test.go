@@ -4,7 +4,6 @@ import (
 	"crypto/ecdsa"
 	"strings"
 	"testing"
-	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/utils"
@@ -31,7 +30,8 @@ func newSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, am
 		FromAddress: from,
 		ToAddress:   to,
 		Amount:      amount,
-		Timestamp:   time.Now().Unix(),
+		Timestamp:   utils.NowTimestamp(),
+		Nonce:       utils.NewNonce(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -91,7 +91,8 @@ func TestIsValidCoinbaseTx(t *testing.T) {
 	tx := &pb.Tx{
 		ToAddress: to,
 		Amount:    50,
-		Timestamp: time.Now().Unix(),
+		Timestamp: utils.NowTimestamp(),
+		Nonce:     utils.NewNonce(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -122,9 +123,9 @@ func TestCalculateTxHashIsCaseInsensitive(t *testing.T) {
 	lower := "0x" + strings.ToLower(address[2:])
 	upper := "0x" + strings.ToUpper(address[2:])
 
-	base := &pb.Tx{FromAddress: address, ToAddress: lower, Amount: 10, Timestamp: 123}
-	lowerTx := &pb.Tx{FromAddress: lower, ToAddress: upper, Amount: 10, Timestamp: 123}
-	upperTx := &pb.Tx{FromAddress: upper, ToAddress: address, Amount: 10, Timestamp: 123}
+	base := &pb.Tx{FromAddress: address, ToAddress: lower, Amount: 10, Timestamp: 123, Nonce: 42}
+	lowerTx := &pb.Tx{FromAddress: lower, ToAddress: upper, Amount: 10, Timestamp: 123, Nonce: 42}
+	upperTx := &pb.Tx{FromAddress: upper, ToAddress: address, Amount: 10, Timestamp: 123, Nonce: 42}
 
 	hash := utils.CalculateTxHash(base)
 	if got := utils.CalculateTxHash(lowerTx); got != hash {
@@ -139,11 +140,39 @@ func TestTransactionTimestampIsPartOfHash(t *testing.T) {
 	_, from := newKey(t)
 	_, to := newKey(t)
 
-	first := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100}
-	second := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 101}
+	first := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 1}
+	second := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 101, Nonce: 1}
+	third := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 2}
 
 	if utils.CalculateTxHash(first) == utils.CalculateTxHash(second) {
 		t.Fatal("expected timestamps to produce different transaction hashes")
+	}
+
+	if utils.CalculateTxHash(first) == utils.CalculateTxHash(third) {
+		t.Fatal("expected nonces to produce different transaction hashes")
+	}
+}
+
+func TestIsValidTxRejectsZeroNonce(t *testing.T) {
+	key, from := newKey(t)
+	_, to := newKey(t)
+
+	tx := &pb.Tx{
+		FromAddress: from,
+		ToAddress:   to,
+		Amount:      10,
+		Timestamp:   utils.NowTimestamp(),
+	}
+	tx.Hash = utils.CalculateTxHash(tx)
+
+	signature, err := crypto.Sign(hexutil.MustDecode(tx.Hash), key)
+	if err != nil {
+		t.Fatalf("failed to sign tx: %v", err)
+	}
+	tx.Signature = hexutil.Encode(signature)
+
+	if err := utils.IsValidTx(tx); err == nil || !strings.Contains(err.Error(), "nonce") {
+		t.Fatalf("expected zero nonce to be rejected, got: %v", err)
 	}
 }
 
