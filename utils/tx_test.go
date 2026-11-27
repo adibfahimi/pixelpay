@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -36,6 +37,7 @@ func newSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string, 
 		Amount:      amount,
 		Timestamp:   timestamp,
 		Nonce:       utils.NewNonce(),
+		Fee:         config.MinTxFee,
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -127,9 +129,9 @@ func TestCalculateTxHashIsCaseInsensitive(t *testing.T) {
 	lower := "0x" + strings.ToLower(address[2:])
 	upper := "0x" + strings.ToUpper(address[2:])
 
-	base := &pb.Tx{FromAddress: address, ToAddress: lower, Amount: 10, Timestamp: 123, Nonce: 42}
-	lowerTx := &pb.Tx{FromAddress: lower, ToAddress: upper, Amount: 10, Timestamp: 123, Nonce: 42}
-	upperTx := &pb.Tx{FromAddress: upper, ToAddress: address, Amount: 10, Timestamp: 123, Nonce: 42}
+	base := &pb.Tx{FromAddress: address, ToAddress: lower, Amount: 10, Timestamp: 123, Nonce: 42, Fee: 1}
+	lowerTx := &pb.Tx{FromAddress: lower, ToAddress: upper, Amount: 10, Timestamp: 123, Nonce: 42, Fee: 1}
+	upperTx := &pb.Tx{FromAddress: upper, ToAddress: address, Amount: 10, Timestamp: 123, Nonce: 42, Fee: 1}
 
 	hash := utils.CalculateTxHash(base)
 	if got := utils.CalculateTxHash(lowerTx); got != hash {
@@ -144,9 +146,9 @@ func TestTransactionTimestampIsPartOfHash(t *testing.T) {
 	_, from := newKey(t)
 	_, to := newKey(t)
 
-	first := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 1}
-	second := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 101, Nonce: 1}
-	third := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 2}
+	first := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 1, Fee: 1}
+	second := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 101, Nonce: 1, Fee: 1}
+	third := &pb.Tx{FromAddress: from, ToAddress: to, Amount: 1, Timestamp: 100, Nonce: 2, Fee: 1}
 
 	if utils.CalculateTxHash(first) == utils.CalculateTxHash(second) {
 		t.Fatal("expected timestamps to produce different transaction hashes")
@@ -166,6 +168,7 @@ func TestIsValidTxRejectsZeroNonce(t *testing.T) {
 		ToAddress:   to,
 		Amount:      10,
 		Timestamp:   utils.NowTimestamp(),
+		Fee:         config.MinTxFee,
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 

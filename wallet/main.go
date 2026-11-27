@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
 	"github.com/adibfahimi/pixelpay/internal/secret"
 	"github.com/adibfahimi/pixelpay/utils"
@@ -27,16 +28,20 @@ func normalizeNodeAddress(address string) string {
 	return address
 }
 
-func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, receiver string) (string, error) {
+func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, fee int64, receiver string) (string, error) {
 	if amount <= 0 {
 		return "", fmt.Errorf("amount must be greater than zero")
+	}
+
+	if fee < config.MinTxFee {
+		return "", fmt.Errorf("fee must be at least %d", config.MinTxFee)
 	}
 
 	if !utils.IsValidAddress(receiver) {
 		return "", fmt.Errorf("invalid receiver address")
 	}
 
-	if amount > w.Balance {
+	if amount+fee > w.Balance {
 		return "", fmt.Errorf("you don't have enough balance (available: %d)", w.Balance)
 	}
 
@@ -46,6 +51,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 		Signature:   "",
 		Hash:        "",
 		Amount:      amount,
+		Fee:         fee,
 		Timestamp:   utils.NowTimestamp(),
 		Nonce:       utils.NewNonce(),
 	}
@@ -111,6 +117,7 @@ func main() {
 	statusHash := flag.String("status", "", "Check transaction status by hash")
 	receiver := flag.String("receiver", "", "Set receiver address")
 	amount := flag.Int64("amount", 0, "Set amount to send")
+	fee := flag.Int64("fee", config.MinTxFee, "Set transaction fee")
 	nodeAddress := flag.String("node", "localhost:3000", "Set node address")
 	token := flag.String("token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "Bearer token for the node")
 	tokenFile := flag.String("token-file", "", "Read the node auth token from a file")
@@ -227,7 +234,7 @@ func main() {
 		sendWallet := w
 		sendWallet.Balance = available
 
-		txHash, err := SendTransaction(ctx, client, sendWallet, *amount, *receiver)
+		txHash, err := SendTransaction(ctx, client, sendWallet, *amount, *fee, *receiver)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)

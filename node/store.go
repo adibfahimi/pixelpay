@@ -64,6 +64,7 @@ func newServerWithDifficulty(chainFile string, difficulty int64) (*server, error
 		miningReward:         config.DefaultMiningReward,
 		minBlockInterval:     config.MinBlockInterval,
 		maxPendingPerAccount: config.MaxPendingTxsPerAccount,
+		maxPendingTxs:        config.MaxPendingTxs,
 		chainFile:            chainFile,
 	}
 
@@ -428,6 +429,15 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 		}
 
 		coinbaseCount := 0
+		totalFees := int64(0)
+
+		for _, tx := range block.Txs {
+			if !utils.IsCoinbaseTx(tx) {
+				totalFees += tx.Fee
+			}
+		}
+
+		expectedReward := config.BlockReward(int64(i), miningReward) + totalFees
 
 		for _, tx := range block.Txs {
 			to := utils.NormalizeAddress(tx.ToAddress)
@@ -439,7 +449,6 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 					return fmt.Errorf("block %d: multiple coinbase transactions", i)
 				}
 
-				expectedReward := config.BlockReward(int64(i), miningReward)
 				if tx.Amount != expectedReward {
 					return fmt.Errorf("block %d: coinbase amount is %d, want %d", i, tx.Amount, expectedReward)
 				}
@@ -450,11 +459,11 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 
 			from := utils.NormalizeAddress(tx.FromAddress)
 
-			if balances[from] < tx.Amount {
+			if balances[from] < tx.Amount+tx.Fee {
 				return fmt.Errorf("block %d: negative balance for %s", i, from)
 			}
 
-			balances[from] -= tx.Amount
+			balances[from] -= tx.Amount + tx.Fee
 			balances[to] += tx.Amount
 		}
 	}

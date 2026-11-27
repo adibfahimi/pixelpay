@@ -39,6 +39,9 @@ const (
 	// keep in the pool at once.
 	MaxPendingTxsPerAccount = 100
 
+	// MinTxFee is the minimum fee a transaction must pay.
+	MinTxFee = int64(1)
+
 	// MaxBlockFutureDrift is the maximum number of seconds a block timestamp
 	// may be ahead of the node clock.
 	MaxBlockFutureDrift = int64(120)

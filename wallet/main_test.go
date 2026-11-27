@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/adibfahimi/pixelpay/wallet/wallet"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -78,7 +79,7 @@ func TestSendTransactionSuccess(t *testing.T) {
 		},
 	}
 
-	txHash, err := SendTransaction(context.Background(), client, w, 10, recipient)
+	txHash, err := SendTransaction(context.Background(), client, w, 10, config.MinTxFee, recipient)
 	if err != nil {
 		t.Fatalf("expected success, got: %v", err)
 	}
@@ -97,6 +98,10 @@ func TestSendTransactionSuccess(t *testing.T) {
 
 	if client.sent.Amount != 10 {
 		t.Fatalf("amount = %d, want 10", client.sent.Amount)
+	}
+
+	if client.sent.Fee != config.MinTxFee {
+		t.Fatalf("fee = %d, want %d", client.sent.Fee, config.MinTxFee)
 	}
 }
 
@@ -134,7 +139,7 @@ func TestSendTransactionReturnsNodeErrors(t *testing.T) {
 				err:      test.err,
 			}
 
-			_, err := SendTransaction(context.Background(), client, w, 10, recipient)
+			_, err := SendTransaction(context.Background(), client, w, 10, config.MinTxFee, recipient)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -191,20 +196,24 @@ func TestSendTransactionValidatesInput(t *testing.T) {
 	w, _ := testWallet(t)
 	_, recipient := testWallet(t)
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 0, recipient); err == nil {
+	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 0, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected zero amount to be rejected")
 	}
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, -1, recipient); err == nil {
+	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, -1, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected negative amount to be rejected")
 	}
 
-	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 10, "0x123"); err == nil {
+	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 10, 0, recipient); err == nil {
+		t.Fatal("expected zero fee to be rejected")
+	}
+
+	if _, err := SendTransaction(context.Background(), &fakeClient{}, w, 10, config.MinTxFee, "0x123"); err == nil {
 		t.Fatal("expected invalid receiver to be rejected")
 	}
 
 	client := &fakeClient{}
-	if _, err := SendTransaction(context.Background(), client, w, w.Balance+1, recipient); err == nil {
+	if _, err := SendTransaction(context.Background(), client, w, w.Balance+1, config.MinTxFee, recipient); err == nil {
 		t.Fatal("expected insufficient balance to be rejected")
 	}
 

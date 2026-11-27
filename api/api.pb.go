@@ -119,7 +119,9 @@ type Tx struct {
 	Timestamp int64  `protobuf:"varint,5,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	Signature string `protobuf:"bytes,6,opt,name=signature,proto3" json:"signature,omitempty"`
 	// Random per-transaction nonce used to guarantee uniqueness.
-	Nonce         uint64 `protobuf:"varint,7,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Nonce uint64 `protobuf:"varint,7,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	// Transaction fee paid to the miner.
+	Fee           int64 `protobuf:"varint,8,opt,name=fee,proto3" json:"fee,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +201,13 @@ func (x *Tx) GetSignature() string {
 func (x *Tx) GetNonce() uint64 {
 	if x != nil {
 		return x.Nonce
+	}
+	return 0
+}
+
+func (x *Tx) GetFee() int64 {
+	if x != nil {
+		return x.Fee
 	}
 	return 0
 }
@@ -687,7 +696,7 @@ const file_api_api_proto_rawDesc = "" +
 	"\n" +
 	"\rapi/api.proto\x12\n" +
 	"blockchain\"\a\n" +
-	"\x05Empty\"\xc4\x01\n" +
+	"\x05Empty\"\xd6\x01\n" +
 	"\x02Tx\x12\x12\n" +
 	"\x04hash\x18\x01 \x01(\tR\x04hash\x12!\n" +
 	"\ffrom_address\x18\x02 \x01(\tR\vfromAddress\x12\x1d\n" +
@@ -696,7 +705,8 @@ const file_api_api_proto_rawDesc = "" +
 	"\x06amount\x18\x04 \x01(\x03R\x06amount\x12\x1c\n" +
 	"\ttimestamp\x18\x05 \x01(\x03R\ttimestamp\x12\x1c\n" +
 	"\tsignature\x18\x06 \x01(\tR\tsignature\x12\x14\n" +
-	"\x05nonce\x18\a \x01(\x04R\x05nonce\"\xa4\x01\n" +
+	"\x05nonce\x18\a \x01(\x04R\x05nonce\x12\x10\n" +
+	"\x03fee\x18\b \x01(\x03R\x03fee\"\xa4\x01\n" +
 	"\n" +
 	"TxResponse\x12\x17\n" +
 	"\atx_hash\x18\x01 \x01(\tR\x06txHash\x125\n" +

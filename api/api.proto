@@ -27,6 +27,8 @@ message Tx {
   string signature = 6;
   // Random per-transaction nonce used to guarantee uniqueness.
   uint64 nonce = 7;
+  // Transaction fee paid to the miner.
+  int64 fee = 8;
 }
 
 message TxResponse {

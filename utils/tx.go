@@ -66,11 +66,11 @@ func CalculateTxHash(tx *pb.Tx) string {
 	from := NormalizeAddress(tx.FromAddress)
 	to := NormalizeAddress(tx.ToAddress)
 
-	payload := fmt.Sprintf("%s|%d:%s|%d:%s|%d|%d|%d",
+	payload := fmt.Sprintf("%s|%d:%s|%d:%s|%d|%d|%d|%d",
 		config.ChainID,
 		len(from), from,
 		len(to), to,
-		tx.Amount, tx.Timestamp, tx.Nonce,
+		tx.Amount, tx.Timestamp, tx.Nonce, tx.Fee,
 	)
 
 	return crypto.Keccak256Hash([]byte(payload)).Hex()
@@ -99,6 +99,10 @@ func IsValidCoinbaseTx(tx *pb.Tx) error {
 
 	if tx.Timestamp <= 0 {
 		return fmt.Errorf("invalid coinbase transaction: timestamp is invalid")
+	}
+
+	if tx.Fee != 0 {
+		return fmt.Errorf("invalid coinbase transaction: fee must be zero")
 	}
 
 	if tx.Hash == "" {
@@ -137,6 +141,10 @@ func IsValidTx(tx *pb.Tx) error {
 
 	if tx.Nonce == 0 {
 		return fmt.Errorf("invalid transaction: nonce is invalid")
+	}
+
+	if tx.Fee < config.MinTxFee {
+		return fmt.Errorf("invalid transaction: fee is too low")
 	}
 
 	if tx.Signature == "" {

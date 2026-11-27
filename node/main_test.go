@@ -47,6 +47,22 @@ func testSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, a
 	return testSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
 }
 
+func testSignedTxFee(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64, fee int64) *pb.Tx {
+	t.Helper()
+
+	tx := testSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
+	tx.Fee = fee
+	tx.Hash = utils.CalculateTxHash(tx)
+
+	signature, err := crypto.Sign(hexutil.MustDecode(tx.Hash), key)
+	if err != nil {
+		t.Fatalf("failed to sign tx: %v", err)
+	}
+	tx.Signature = hexutil.Encode(signature)
+
+	return tx
+}
+
 func testSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64, timestamp int64) *pb.Tx {
 	t.Helper()
 
@@ -56,6 +72,7 @@ func testSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string,
 		Amount:      amount,
 		Timestamp:   timestamp,
 		Nonce:       utils.NewNonce(),
+		Fee:         config.MinTxFee,
 	}
 	tx.Hash = utils.CalculateTxHash(tx)
 
@@ -81,6 +98,20 @@ func testCoinbase(t *testing.T, to string, amount int64) *pb.Tx {
 	tx.Hash = utils.CalculateTxHash(tx)
 
 	return tx
+}
+
+func coinbaseAmount(t *testing.T, s *server, txs []*pb.Tx) int64 {
+	t.Helper()
+
+	amount := config.BlockReward(int64(len(s.chain)), s.miningReward)
+
+	for _, tx := range txs {
+		if !utils.IsCoinbaseTx(tx) {
+			amount += tx.Fee
+		}
+	}
+
+	return amount
 }
 
 func mustGetBlockToMine(t *testing.T, s *server) *pb.Block {
@@ -136,7 +167,7 @@ func TestNodeBootstrapAndTransfer(t *testing.T) {
 	// The first block may contain only the coinbase so that a miner can
 	// bootstrap its balance.
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	if balance := mustBalance(t, s, minerAddress); balance != s.miningReward {
@@ -170,7 +201,7 @@ func TestNodeBootstrapAndTransfer(t *testing.T) {
 		t.Fatalf("expected 1 pending tx, got %d", len(block.Txs))
 	}
 
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	if balance := mustBalance(t, s, minerAddress); balance != s.miningReward-10+s.miningReward {
@@ -198,7 +229,7 @@ func TestAddBlockReportsStaleTip(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
@@ -207,7 +238,7 @@ func TestAddBlockReportsStaleTip(t *testing.T) {
 	}
 
 	block := mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	// Re-submit the block after another block has advanced the tip.
@@ -228,7 +259,7 @@ func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	// Keep a valid transaction in the pool so that mining is allowed.
@@ -241,7 +272,7 @@ func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 	// submitted to the node.
 	unknown := testSignedTx(t, minerKey, minerAddress, recipient, 5)
 	block := mustGetBlockToMine(t, s)
-	block.Txs = []*pb.Tx{unknown, testCoinbase(t, minerAddress, s.miningReward)}
+	block.Txs = []*pb.Tx{unknown, testCoinbase(t, minerAddress, coinbaseAmount(t, s, []*pb.Tx{unknown}))}
 
 	if err := utils.MineBlock(block); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
@@ -260,7 +291,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	pending := testSignedTx(t, minerKey, minerAddress, recipient, 10)
@@ -269,7 +300,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 	}
 
 	wrongReward := mustGetBlockToMine(t, s)
-	wrongReward.Txs = append(wrongReward.Txs, testCoinbase(t, minerAddress, s.miningReward+1))
+	wrongReward.Txs = append(wrongReward.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, wrongReward.Txs)+1))
 	if err := utils.MineBlock(wrongReward); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
@@ -279,7 +310,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 
 	wrongDifficulty := mustGetBlockToMine(t, s)
 	wrongDifficulty.Difficulty = 2
-	wrongDifficulty.Txs = append(wrongDifficulty.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	wrongDifficulty.Txs = append(wrongDifficulty.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, wrongDifficulty.Txs)))
 	if err := utils.MineBlock(wrongDifficulty); err != nil {
 		t.Fatalf("failed to mine block: %v", err)
 	}
@@ -301,7 +332,7 @@ func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 	bUpper := "0x" + strings.ToUpper(bAddress[2:])
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, aAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, aAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	send := testSignedTx(t, aKey, aAddress, bLower, 10)
@@ -310,7 +341,7 @@ func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 	}
 
 	block := mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, aAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, aAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	for _, address := range []string{bAddress, bLower, bUpper} {
@@ -325,18 +356,18 @@ func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 	}
 
 	block = mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, aAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, aAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	for _, address := range []string{bAddress, bLower, bUpper} {
-		if balance := mustBalance(t, s, address); balance != 6 {
-			t.Fatalf("balance for %s = %d, want 6", address, balance)
+		if balance := mustBalance(t, s, address); balance != 5 {
+			t.Fatalf("balance for %s = %d, want 5", address, balance)
 		}
 	}
 
 	for _, address := range []string{aAddress, aUpper, strings.ToLower(aAddress)} {
-		if balance := mustBalance(t, s, address); balance != 144 {
-			t.Fatalf("balance for %s = %d, want 144", address, balance)
+		if balance := mustBalance(t, s, address); balance != 145 {
+			t.Fatalf("balance for %s = %d, want 145", address, balance)
 		}
 	}
 }
@@ -349,7 +380,7 @@ func TestIdenticalTransfersWithNanosecondTimestamps(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	timestamp := utils.NowTimestamp()
@@ -373,7 +404,7 @@ func TestIdenticalTransfersWithNanosecondTimestamps(t *testing.T) {
 		t.Fatalf("pending tx count = %d, want 2", len(block.Txs))
 	}
 
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	if balance := mustBalance(t, s, recipient); balance != 14 {
@@ -388,7 +419,7 @@ func TestEmptyBlocksAreRateLimited(t *testing.T) {
 	_, minerAddress := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	s.minBlockInterval = 3600
@@ -434,7 +465,7 @@ func TestBlocksWithTransactionsAreNotDelayed(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	s.minBlockInterval = 3600
@@ -445,7 +476,7 @@ func TestBlocksWithTransactionsAreNotDelayed(t *testing.T) {
 	}
 
 	block := mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	if balance := mustBalance(t, s, recipient); balance != 10 {
@@ -488,7 +519,7 @@ func TestGetBlockToMinePrunesExpiredTransactions(t *testing.T) {
 	_, to := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	expired := testSignedTxAt(t, key, from, to, 10,
@@ -527,7 +558,7 @@ func TestSendTxLimitsPendingPerAccount(t *testing.T) {
 	from := minerAddress
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	for i := 0; i < 2; i++ {
@@ -542,6 +573,73 @@ func TestSendTxLimitsPendingPerAccount(t *testing.T) {
 	requireCode(t, err, codes.ResourceExhausted)
 }
 
+func TestMempoolPrioritizesAndEvictsByFee(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+	s.maxPendingTxs = 2
+	s.maxPendingPerAccount = 10
+
+	key, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
+	mustAddBlock(t, s, bootstrap)
+
+	low := testSignedTxFee(t, key, minerAddress, recipient, 1, 1)
+	medium := testSignedTxFee(t, key, minerAddress, recipient, 1, 2)
+
+	if _, err := s.SendTx(ctx, low); err != nil {
+		t.Fatalf("failed to send low-fee tx: %v", err)
+	}
+	if _, err := s.SendTx(ctx, medium); err != nil {
+		t.Fatalf("failed to send medium-fee tx: %v", err)
+	}
+
+	res, err := s.GetBlockToMine(ctx, &pb.Empty{})
+	if err != nil {
+		t.Fatalf("failed to get block to mine: %v", err)
+	}
+
+	block := res.Block
+	if len(block.Txs) != 2 || block.Txs[0].Fee != 2 || block.Txs[1].Fee != 1 {
+		t.Fatalf("pending txs were not ordered by fee: %+v", block.Txs)
+	}
+
+	if res.Reward != config.BlockReward(int64(len(s.chain)), s.miningReward)+3 {
+		t.Fatalf("reward = %d, want base + fees", res.Reward)
+	}
+
+	replacementLow := testSignedTxFee(t, key, minerAddress, recipient, 1, 1)
+	if _, err := s.SendTx(ctx, replacementLow); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("expected low-fee transaction to be rejected, got: %v", err)
+	}
+
+	high := testSignedTxFee(t, key, minerAddress, recipient, 1, 5)
+	if _, err := s.SendTx(ctx, high); err != nil {
+		t.Fatalf("failed to send high-fee tx: %v", err)
+	}
+
+	block = mustGetBlockToMine(t, s)
+	if len(block.Txs) != 2 || block.Txs[0].Fee != 5 || block.Txs[1].Fee != 2 {
+		t.Fatalf("mempool did not evict the lowest fee: %+v", block.Txs)
+	}
+}
+
+func TestSendTxRejectsFeeBelowMinimum(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	key, minerAddress := testKey(t)
+	_, recipient := testKey(t)
+
+	tx := testSignedTxFee(t, key, minerAddress, recipient, 1, 0)
+
+	if _, err := s.SendTx(ctx, tx); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected low fee to be rejected, got: %v", err)
+	}
+}
+
 func TestGetAccountIncludesPending(t *testing.T) {
 	ctx := context.Background()
 	s := newTestServer(t)
@@ -550,7 +648,7 @@ func TestGetAccountIncludesPending(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	tx := testSignedTx(t, minerKey, minerAddress, recipient, 10)
@@ -563,12 +661,12 @@ func TestGetAccountIncludesPending(t *testing.T) {
 		t.Fatalf("failed to get account: %v", err)
 	}
 
-	if account.Balance != 50 || account.Pending != 10 || account.Available != 40 {
-		t.Fatalf("account = %+v, want balance 50 pending 10 available 40", account)
+	if account.Balance != 50 || account.Pending != 11 || account.Available != 39 {
+		t.Fatalf("account = %+v, want balance 50 pending 11 available 39", account)
 	}
 
 	block := mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	account, err = s.GetAccount(ctx, &pb.AddressRequest{Address: minerAddress})
@@ -590,7 +688,7 @@ func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	_, recipient := testKey(t)
 
 	bootstrap := mustGetBlockToMine(t, s)
-	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, bootstrap.Txs)))
 	mustAddBlock(t, s, bootstrap)
 
 	if _, err := s.SendTx(ctx, testSignedTx(t, minerKey, minerAddress, recipient, 10)); err != nil {

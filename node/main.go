@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type server struct {
 	miningReward         int64
 	minBlockInterval     int64
 	maxPendingPerAccount int
+	maxPendingTxs        int
 	chainFile            string
 	db                   *bolt.DB
 }
@@ -60,7 +62,7 @@ func (s *server) balanceLocked(address string) int64 {
 	for _, block := range s.chain {
 		for _, tx := range block.Txs {
 			if utils.AddressesEqual(tx.FromAddress, address) {
-				balance -= tx.Amount
+				balance -= tx.Amount + tx.Fee
 			}
 
 			if utils.AddressesEqual(tx.ToAddress, address) {
@@ -94,6 +96,15 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 	}
 
 	coinbaseCount := 0
+	totalFees := int64(0)
+
+	for _, tx := range block.Txs {
+		if !utils.IsCoinbaseTx(tx) {
+			totalFees += tx.Fee
+		}
+	}
+
+	expectedReward := config.BlockReward(int64(len(s.chain)), s.miningReward) + totalFees
 
 	for _, tx := range block.Txs {
 		to := utils.NormalizeAddress(tx.ToAddress)
@@ -105,7 +116,6 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 				return fmt.Errorf("multiple coinbase transactions")
 			}
 
-			expectedReward := config.BlockReward(int64(len(s.chain)), s.miningReward)
 			if tx.Amount != expectedReward {
 				return fmt.Errorf("invalid coinbase amount: got %d, want %d", tx.Amount, expectedReward)
 			}
@@ -122,11 +132,11 @@ func (s *server) validateBlockTxsLocked(block *pb.Block) error {
 
 		from := utils.NormalizeAddress(tx.FromAddress)
 
-		if balanceOf(from) < tx.Amount {
+		if balanceOf(from) < tx.Amount+tx.Fee {
 			return fmt.Errorf("insufficient balance for %s", tx.FromAddress)
 		}
 
-		balances[from] = balanceOf(from) - tx.Amount
+		balances[from] = balanceOf(from) - tx.Amount - tx.Fee
 		balances[to] = balanceOf(to) + tx.Amount
 	}
 
@@ -288,9 +298,31 @@ func (s *server) GetBlockToMine(ctx context.Context, req *pb.Empty) (*pb.BlockTo
 	}
 
 	return &pb.BlockToMineResponse{
-		Block:  proto.Clone(s.pendingBlock).(*pb.Block),
-		Reward: config.BlockReward(int64(len(s.chain)), s.miningReward),
+		Block:  sortedPendingBlock(s.pendingBlock),
+		Reward: config.BlockReward(int64(len(s.chain)), s.miningReward) + pendingFees(s.pendingBlock),
 	}, nil
+}
+
+func sortedPendingBlock(pending *pb.Block) *pb.Block {
+	block := proto.Clone(pending).(*pb.Block)
+
+	sort.SliceStable(block.Txs, func(i, j int) bool {
+		return block.Txs[i].Fee > block.Txs[j].Fee
+	})
+
+	return block
+}
+
+func pendingFees(pending *pb.Block) int64 {
+	total := int64(0)
+
+	for _, tx := range pending.Txs {
+		if !utils.IsCoinbaseTx(tx) {
+			total += tx.Fee
+		}
+	}
+
+	return total
 }
 
 func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error) {
@@ -315,10 +347,6 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.pendingBlock.Txs) >= config.MaxPendingTxs {
-		return nil, status.Error(codes.ResourceExhausted, "transaction pool is full")
-	}
-
 	for _, tx := range s.pendingBlock.Txs {
 		if tx.Hash == req.Hash {
 			return nil, status.Error(codes.AlreadyExists, "transaction is already pending")
@@ -339,7 +367,7 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 	for _, tx := range s.pendingBlock.Txs {
 		if utils.AddressesEqual(tx.FromAddress, req.FromAddress) {
 			pendingForSender++
-			balance -= tx.Amount
+			balance -= tx.Amount + tx.Fee
 		}
 	}
 
@@ -352,12 +380,37 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 		return nil, status.Error(codes.ResourceExhausted, "too many pending transactions for this account")
 	}
 
-	if balance < req.Amount {
+	if balance < req.Amount+req.Fee {
 		return nil, status.Error(codes.FailedPrecondition, "insufficient balance")
 	}
 
+	pendingTxs := append([]*pb.Tx(nil), s.pendingBlock.Txs...)
+
+	maxPendingTotal := s.maxPendingTxs
+	if maxPendingTotal <= 0 {
+		maxPendingTotal = config.MaxPendingTxs
+	}
+
+	if len(pendingTxs) >= maxPendingTotal {
+		victim := -1
+		lowestFee := int64(0)
+
+		for i, tx := range pendingTxs {
+			if victim == -1 || tx.Fee < lowestFee {
+				victim = i
+				lowestFee = tx.Fee
+			}
+		}
+
+		if victim == -1 || req.Fee <= lowestFee {
+			return nil, status.Error(codes.ResourceExhausted, "transaction pool is full; fee is too low")
+		}
+
+		pendingTxs = append(pendingTxs[:victim], pendingTxs[victim+1:]...)
+	}
+
 	nextPending := proto.Clone(s.pendingBlock).(*pb.Block)
-	nextPending.Txs = append(nextPending.Txs, req)
+	nextPending.Txs = append(pendingTxs, req)
 
 	if err := s.persistPendingLocked(nextPending); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to persist transaction: %v", err)
@@ -397,7 +450,7 @@ func (s *server) GetAccount(ctx context.Context, req *pb.AddressRequest) (*pb.Ac
 
 	for _, tx := range s.pendingBlock.Txs {
 		if !utils.IsCoinbaseTx(tx) && utils.AddressesEqual(tx.FromAddress, req.Address) {
-			pending += tx.Amount
+			pending += tx.Amount + tx.Fee
 		}
 	}
 

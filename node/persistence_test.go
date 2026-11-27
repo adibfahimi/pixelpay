@@ -46,7 +46,7 @@ func TestPersistenceRoundTrip(t *testing.T) {
 	}
 
 	block := mustGetBlockToMine(t, s)
-	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	block.Txs = append(block.Txs, testCoinbase(t, minerAddress, coinbaseAmount(t, s, block.Txs)))
 	mustAddBlock(t, s, block)
 
 	pending := testSignedTx(t, minerKey, minerAddress, recipient, 5)
