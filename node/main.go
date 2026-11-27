@@ -373,10 +373,13 @@ func main() {
 		log.Fatalf("failed to listen: %v", err)
 	}
 
+	limiter := newRateLimiter(config.RateLimitPerSecond, config.RateLimitBurst)
+
 	grpcServer := grpc.NewServer(
 		grpc.MaxRecvMsgSize(config.MaxGRPCMessageSize),
 		grpc.MaxSendMsgSize(config.MaxGRPCMessageSize),
 		grpc.MaxConcurrentStreams(100),
+		grpc.UnaryInterceptor(limiter.unaryInterceptor),
 	)
 
 	pb.RegisterBlockchainServiceServer(grpcServer, s)

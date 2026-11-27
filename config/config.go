@@ -42,4 +42,10 @@ const (
 
 	// MaxGRPCMessageSize is the largest gRPC message the node accepts or sends.
 	MaxGRPCMessageSize = 4 << 20 // 4 MiB
+
+	// RateLimitPerSecond is the sustained request rate allowed per client IP.
+	RateLimitPerSecond = 100.0
+
+	// RateLimitBurst is the maximum burst of requests allowed per client IP.
+	RateLimitBurst = 200
 )
