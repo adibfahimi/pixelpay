@@ -2,6 +2,7 @@
 .gitignore
 wallet.json
 wallet.json.tmp
+.wallet.lock
 pixelpay-chain.json
 pixelpay-chain.db
 .chain-*.tmp

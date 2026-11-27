@@ -1,6 +1,7 @@
 # wallet keys must never be committed
 wallet.json
 wallet.json.tmp
+.wallet.lock
 
 # chain data
 pixelpay-chain.json

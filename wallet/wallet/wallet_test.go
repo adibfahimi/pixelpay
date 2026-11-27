@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -142,6 +144,60 @@ func TestImportWalletRejectsInvalidFile(t *testing.T) {
 
 	if _, err := os.Stat(walletFile); !os.IsNotExist(err) {
 		t.Fatal("invalid import should not create a wallet file")
+	}
+}
+
+func TestConcurrentWalletCreationUsesSingleWallet(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(passphraseEnv, "")
+
+	const workers = 10
+
+	addresses := make([]string, workers)
+	start := make(chan struct{})
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+
+	for i := 0; i < workers; i++ {
+		go func(index int) {
+			defer wg.Done()
+			<-start
+			w := LoadWalletWithPassphrase("localhost:3000", "")
+			addresses[index] = w.Address
+		}(i)
+	}
+
+	close(start)
+	wg.Wait()
+
+	for i := 1; i < workers; i++ {
+		if addresses[i] != addresses[0] {
+			t.Fatalf("worker %d created address %s, want %s", i, addresses[i], addresses[0])
+		}
+	}
+
+	loaded, err := loadWallet("localhost:3000", "")
+	if err != nil {
+		t.Fatalf("failed to load wallet: %v", err)
+	}
+
+	if loaded.Address != addresses[0] {
+		t.Fatalf("stored address = %s, want %s", loaded.Address, addresses[0])
+	}
+}
+
+func TestWalletLockTimesOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	lock, err := acquireWalletLock(time.Second)
+	if err != nil {
+		t.Fatalf("failed to acquire lock: %v", err)
+	}
+	defer releaseWalletLock(lock)
+
+	if _, err := acquireWalletLock(50 * time.Millisecond); err == nil {
+		t.Fatal("expected second lock acquisition to time out")
 	}
 }
 

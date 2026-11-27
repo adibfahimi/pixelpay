@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -21,6 +22,10 @@ const (
 	walletFile     = "./wallet.json"
 	walletFileMode = 0o600
 	passphraseEnv  = "PIXELPAY_WALLET_PASSPHRASE"
+	walletLockFile = ".wallet.lock"
+
+	walletLockTimeout = 3 * time.Second
+	walletLockStale   = time.Minute
 
 	kdfTime    = 3
 	kdfMemory  = 64 * 1024
@@ -37,6 +42,47 @@ type Wallet struct {
 	NodeUrl             string `json:"nodeUrl,omitempty"`
 	Address             string `json:"address,omitempty"`
 	Balance             int64  `json:"balance,omitempty"`
+}
+
+func acquireWalletLock(timeout time.Duration) (*os.File, error) {
+	deadline := time.Now().Add(timeout)
+
+	for {
+		lock, err := os.OpenFile(walletLockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return lock, nil
+		}
+
+		if !os.IsExist(err) {
+			return nil, fmt.Errorf("create wallet lock: %w", err)
+		}
+
+		if info, statErr := os.Stat(walletLockFile); statErr == nil && time.Since(info.ModTime()) > walletLockStale {
+			os.Remove(walletLockFile)
+			continue
+		}
+
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("wallet is locked by another process")
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func releaseWalletLock(lock *os.File) {
+	lock.Close()
+	os.Remove(walletLockFile)
+}
+
+func withWalletLock(fn func() error) error {
+	lock, err := acquireWalletLock(walletLockTimeout)
+	if err != nil {
+		return err
+	}
+	defer releaseWalletLock(lock)
+
+	return fn()
 }
 
 func generateWallet(nodeAddress string, passphrase string) (Wallet, error) {
@@ -74,7 +120,13 @@ func LoadWallet(nodeAddress string) Wallet {
 }
 
 func LoadWalletWithPassphrase(nodeAddress string, passphrase string) Wallet {
-	w, err := loadWallet(nodeAddress, passphrase)
+	var w Wallet
+
+	err := withWalletLock(func() error {
+		var loadErr error
+		w, loadErr = loadWallet(nodeAddress, passphrase)
+		return loadErr
+	})
 	if err != nil {
 		log.Fatalf("failed to load wallet: %s", err)
 	}
@@ -179,7 +231,10 @@ func (w *Wallet) privateKeyHex(passphrase string) (string, error) {
 // SaveWallet writes the wallet atomically with owner-only permissions. If a
 // passphrase is configured the private key is encrypted before it is written.
 func (w *Wallet) SaveWallet() {
-	if err := w.save(os.Getenv(passphraseEnv)); err != nil {
+	err := withWalletLock(func() error {
+		return w.save(os.Getenv(passphraseEnv))
+	})
+	if err != nil {
 		log.Fatalf("failed to save wallet: %s", err)
 	}
 }
@@ -232,6 +287,12 @@ func ImportWallet(source string) error {
 }
 
 func ImportWalletWithPassphrase(source string, passphrase string) error {
+	return withWalletLock(func() error {
+		return importWalletWithPassphrase(source, passphrase)
+	})
+}
+
+func importWalletWithPassphrase(source string, passphrase string) error {
 	data, err := os.ReadFile(source)
 	if err != nil {
 		return fmt.Errorf("read import file: %w", err)
