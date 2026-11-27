@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
@@ -14,14 +15,31 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, wallet wallet.Wallet, amount int64, receiver string) {
-	if amount > wallet.Balance {
+func normalizeNodeAddress(address string) string {
+	address = strings.TrimPrefix(address, "http://")
+	address = strings.TrimPrefix(address, "https://")
+
+	return address
+}
+
+func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w wallet.Wallet, amount int64, receiver string) {
+	if amount <= 0 {
+		fmt.Println("amount must be greater than zero")
+		return
+	}
+
+	if !utils.IsValidAddress(receiver) {
+		fmt.Println("invalid receiver address")
+		return
+	}
+
+	if amount > w.Balance {
 		fmt.Println("you don't have enough balance")
 		return
 	}
 
 	tx := pb.Tx{
-		FromAddress: wallet.Address,
+		FromAddress: w.Address,
 		ToAddress:   receiver,
 		Signature:   "",
 		Hash:        "",
@@ -31,7 +49,7 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, wal
 
 	tx.Hash = utils.CalculateTxHash(&tx)
 
-	if err := wallet.SignTx(&tx); err != nil {
+	if err := w.SignTx(&tx); err != nil {
 		log.Fatalf("an error occured while signing tx: %v", err)
 	}
 
@@ -52,13 +70,14 @@ func main() {
 	isBalance := flag.Bool("balance", false, "balance command")
 	receiver := flag.String("receiver", "", "Set receiver address")
 	amount := flag.Int64("amount", 0, "Set amount to send")
-	nodeAddress := flag.String("node", "http://localhost:3000", "Set node address")
+	nodeAddress := flag.String("node", "localhost:3000", "Set node address")
 
 	flag.Parse()
 
-	wallet := wallet.LoadWallet(*nodeAddress)
+	address := normalizeNodeAddress(*nodeAddress)
+	w := wallet.LoadWallet(address)
 
-	conn, err := grpc.NewClient("localhost:3000", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.Fatalf("did not connect: %v", err)
 	}
@@ -68,20 +87,19 @@ func main() {
 	ctx := context.Background()
 
 	balanceRes, err := client.GetBalance(ctx, &pb.AddressRequest{
-		Address: wallet.Address,
+		Address: w.Address,
 	})
 
 	if err != nil {
 		log.Fatalf("an error occured while getting balance: %v", err)
-		return
 	}
 
-	wallet.Balance = balanceRes.Balance
+	w.Balance = balanceRes.Balance
 
 	if *isBalance {
-		fmt.Printf("Your balance is: %d PXL\n", wallet.Balance)
+		fmt.Printf("Your balance is: %d PXL\n", w.Balance)
 	} else if *isSend {
-		SendTransaction(ctx, client, wallet, *amount, *receiver)
+		SendTransaction(ctx, client, w, *amount, *receiver)
 	} else {
 		fmt.Println("Command not found :(")
 	}
