@@ -77,6 +77,74 @@ func TestLoadWalletFixesOpenPermissions(t *testing.T) {
 	}
 }
 
+func TestExportAndImportWallet(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(passphraseEnv, "")
+
+	w, err := generateWallet("localhost:3000", "")
+	if err != nil {
+		t.Fatalf("failed to generate wallet: %v", err)
+	}
+
+	backup := filepath.Join(t.TempDir(), "wallet-backup.json")
+
+	if err := ExportWallet(backup); err != nil {
+		t.Fatalf("failed to export wallet: %v", err)
+	}
+
+	info, err := os.Stat(backup)
+	if err != nil {
+		t.Fatalf("failed to stat exported wallet: %v", err)
+	}
+
+	if perm := info.Mode().Perm(); perm != walletFileMode {
+		t.Fatalf("exported wallet permissions = %o, want %o", perm, walletFileMode)
+	}
+
+	if err := ExportWallet(backup); err == nil {
+		t.Fatal("expected export to refuse overwriting an existing file")
+	}
+
+	if err := os.Remove(walletFile); err != nil {
+		t.Fatalf("failed to remove wallet: %v", err)
+	}
+
+	if err := ImportWallet(backup); err != nil {
+		t.Fatalf("failed to import wallet: %v", err)
+	}
+
+	loaded, err := loadWallet("localhost:3000", "")
+	if err != nil {
+		t.Fatalf("failed to load imported wallet: %v", err)
+	}
+
+	if loaded.Address != w.Address {
+		t.Fatalf("imported address = %s, want %s", loaded.Address, w.Address)
+	}
+
+	if err := ImportWallet(backup); err == nil {
+		t.Fatal("expected import to refuse overwriting an existing wallet")
+	}
+}
+
+func TestImportWalletRejectsInvalidFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(passphraseEnv, "")
+
+	invalid := filepath.Join(t.TempDir(), "invalid.json")
+	if err := os.WriteFile(invalid, []byte(`{"address":"0x123"}`), 0o600); err != nil {
+		t.Fatalf("failed to write invalid wallet: %v", err)
+	}
+
+	if err := ImportWallet(invalid); err == nil {
+		t.Fatal("expected invalid wallet import to be rejected")
+	}
+
+	if _, err := os.Stat(walletFile); !os.IsNotExist(err) {
+		t.Fatal("invalid import should not create a wallet file")
+	}
+}
+
 func TestEncryptedWalletRoundTrip(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv(passphraseEnv, "")

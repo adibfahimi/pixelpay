@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 
@@ -177,6 +178,99 @@ func (w *Wallet) SaveWallet() {
 	if err := w.save(os.Getenv(passphraseEnv)); err != nil {
 		log.Fatalf("failed to save wallet: %s", err)
 	}
+}
+
+// ExportWallet copies the current wallet file to destination without
+// overwriting an existing file. The exported file keeps owner-only permissions.
+func ExportWallet(destination string) error {
+	source, err := os.Open(walletFile)
+	if err != nil {
+		return fmt.Errorf("open wallet file: %w", err)
+	}
+	defer source.Close()
+
+	target, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, walletFileMode)
+	if err != nil {
+		return fmt.Errorf("create export file: %w", err)
+	}
+
+	name := target.Name()
+	exported := false
+	defer func() {
+		if !exported {
+			os.Remove(name)
+		}
+	}()
+
+	if _, err := io.Copy(target, source); err != nil {
+		target.Close()
+		return fmt.Errorf("copy wallet file: %w", err)
+	}
+
+	if err := target.Sync(); err != nil {
+		target.Close()
+		return fmt.Errorf("sync export file: %w", err)
+	}
+
+	if err := target.Close(); err != nil {
+		return fmt.Errorf("close export file: %w", err)
+	}
+
+	exported = true
+
+	return nil
+}
+
+// ImportWallet validates and copies a wallet file into the current directory.
+// It refuses to overwrite an existing wallet.
+func ImportWallet(source string) error {
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return fmt.Errorf("read import file: %w", err)
+	}
+
+	var imported Wallet
+	if err := json.Unmarshal(data, &imported); err != nil {
+		return fmt.Errorf("decode import file: %w", err)
+	}
+
+	if imported.PrivateKey == "" && imported.EncryptedPrivateKey == "" {
+		return fmt.Errorf("import file does not contain a private key")
+	}
+
+	if _, err := imported.privateKeyHex(os.Getenv(passphraseEnv)); err != nil {
+		return fmt.Errorf("validate import file: %w", err)
+	}
+
+	target, err := os.OpenFile(walletFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, walletFileMode)
+	if err != nil {
+		return fmt.Errorf("create wallet file: %w", err)
+	}
+
+	importedFile := false
+	defer func() {
+		if !importedFile {
+			os.Remove(walletFile)
+		}
+	}()
+
+	if _, err := target.Write(data); err != nil {
+		target.Close()
+		return fmt.Errorf("write wallet file: %w", err)
+	}
+
+	if err := target.Sync(); err != nil {
+		target.Close()
+		return fmt.Errorf("sync wallet file: %w", err)
+	}
+
+	if err := target.Close(); err != nil {
+		return fmt.Errorf("close wallet file: %w", err)
+	}
+
+	importedFile = true
+
+	return nil
 }
 
 func (w *Wallet) save(passphrase string) error {

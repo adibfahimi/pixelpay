@@ -133,6 +133,9 @@ func transactionStatus(ctx context.Context, client pb.BlockchainServiceClient, h
 func main() {
 	isSend := flag.Bool("send", false, "Send command")
 	isBalance := flag.Bool("balance", false, "balance command")
+	showAddress := flag.Bool("address", false, "Print the wallet address")
+	exportPath := flag.String("export", "", "Export the wallet to a file")
+	importPath := flag.String("import", "", "Import a wallet file")
 	statusHash := flag.String("status", "", "Check transaction status by hash")
 	receiver := flag.String("receiver", "", "Set receiver address")
 	amount := flag.Int64("amount", 0, "Set amount to send")
@@ -144,6 +147,36 @@ func main() {
 	flag.Parse()
 
 	address := normalizeNodeAddress(*nodeAddress)
+
+	if *importPath != "" {
+		if err := wallet.ImportWallet(*importPath); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		fmt.Println("Wallet imported.")
+
+		return
+	}
+
+	if *exportPath != "" || *showAddress {
+		w := wallet.LoadWallet(address)
+
+		if *exportPath != "" {
+			if err := wallet.ExportWallet(*exportPath); err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				os.Exit(1)
+			}
+
+			fmt.Printf("Wallet exported to %s\n", *exportPath)
+
+			return
+		}
+
+		fmt.Println(w.Address)
+
+		return
+	}
 
 	conn, err := pixelpayclient.Dial(address, pixelpayclient.Options{
 		Token:         *token,
@@ -196,6 +229,8 @@ func main() {
 	}
 
 	if *isBalance {
+		fmt.Printf("Address: %s\n", w.Address)
+
 		if pending > 0 {
 			fmt.Printf("Your balance is: %d PXL (%d available, %d pending)\n", w.Balance, available, pending)
 		} else {

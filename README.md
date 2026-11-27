@@ -99,10 +99,19 @@ commands to see available options:
 Start the node first, then create a wallet and read its address:
 
 ```bash
-./pixelpay-wallet -balance
+./pixelpay-wallet -address
 ```
 
-Mine to that address with the node running:
+`-balance` also prints the address before the balance. Back up and restore the
+wallet file with:
+
+```bash
+./pixelpay-wallet -export wallet-backup.json
+./pixelpay-wallet -import wallet-backup.json
+```
+
+Import refuses to overwrite an existing wallet. Mine to the printed address with
+the node running:
 
 ```bash
 ./pixelpay-miner -node localhost:3000 -address <wallet-address>
