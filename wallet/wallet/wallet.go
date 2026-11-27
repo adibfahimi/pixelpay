@@ -10,6 +10,11 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
+const (
+	walletFile     = "./wallet.json"
+	walletFileMode = 0o600
+)
+
 type Wallet struct {
 	PrivateKey string `json:"privateKey"`
 	NodeUrl    string `json:"nodeUrl"`
@@ -46,26 +51,50 @@ func generateWallet(nodeAddress string) Wallet {
 }
 
 func LoadWallet(nodeAddress string) Wallet {
-	_, err := os.Stat("./wallet.json")
+	info, err := os.Lstat(walletFile)
 
 	if os.IsNotExist(err) {
 		return generateWallet(nodeAddress)
 	}
 
-	file, err := os.Open("./wallet.json")
 	if err != nil {
-		log.Fatalf("failed opening config file: %s", err)
+		log.Fatalf("failed to stat wallet file: %s", err)
+	}
+
+	if info.Mode()&os.ModeSymlink != 0 {
+		log.Fatalf("wallet file %s must not be a symlink", walletFile)
+	}
+
+	if !info.Mode().IsRegular() {
+		log.Fatalf("wallet file %s is not a regular file", walletFile)
+	}
+
+	if info.Mode().Perm()&0o077 != 0 {
+		log.Printf("wallet file %s is readable by other users, fixing permissions", walletFile)
+
+		if err := os.Chmod(walletFile, walletFileMode); err != nil {
+			log.Fatalf("failed to secure wallet file: %s", err)
+		}
+	}
+
+	file, err := os.Open(walletFile)
+	if err != nil {
+		log.Fatalf("failed opening wallet file: %s", err)
 	}
 	defer file.Close()
 
 	decoder := json.NewDecoder(file)
 
-	walllet := Wallet{}
-	if err := decoder.Decode(&walllet); err != nil {
-		log.Fatalf("failed to decode config file: %s", err)
+	loadedWallet := Wallet{}
+	if err := decoder.Decode(&loadedWallet); err != nil {
+		log.Fatalf("failed to decode wallet file: %s", err)
 	}
 
-	privateKeyBytes, err := hexutil.Decode(walllet.PrivateKey)
+	if loadedWallet.PrivateKey == "" {
+		log.Fatal("wallet file does not contain a private key")
+	}
+
+	privateKeyBytes, err := hexutil.Decode(loadedWallet.PrivateKey)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -84,21 +113,58 @@ func LoadWallet(nodeAddress string) Wallet {
 
 	address := crypto.PubkeyToAddress(*publicKeyECDSA).Hex()
 
-	walllet.Address = address
+	loadedWallet.Address = address
+	loadedWallet.NodeUrl = nodeAddress
 
-	return walllet
+	return loadedWallet
 }
 
+// SaveWallet writes the wallet atomically with owner-only permissions. The
+// private key is stored in plain text, so the file must never be group or
+// world readable.
 func (w *Wallet) SaveWallet() {
-	file, err := os.Create("./wallet.json")
+	data, err := json.MarshalIndent(w, "", "\t")
 	if err != nil {
-		log.Fatalf("failed creating file: %s", err)
+		log.Fatalf("failed to encode wallet file: %s", err)
 	}
-	defer file.Close()
 
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "\t")
-	if err := encoder.Encode(w); err != nil {
-		log.Fatalf("failed to encode config file: %s", err)
+	data = append(data, '\n')
+
+	tmpFile, err := os.CreateTemp(".", ".wallet-*.tmp")
+	if err != nil {
+		log.Fatalf("failed creating temporary wallet file: %s", err)
 	}
+
+	tmpName := tmpFile.Name()
+	saved := false
+	defer func() {
+		if !saved {
+			os.Remove(tmpName)
+		}
+	}()
+
+	if err := tmpFile.Chmod(walletFileMode); err != nil {
+		tmpFile.Close()
+		log.Fatalf("failed securing wallet file: %s", err)
+	}
+
+	if _, err := tmpFile.Write(data); err != nil {
+		tmpFile.Close()
+		log.Fatalf("failed writing wallet file: %s", err)
+	}
+
+	if err := tmpFile.Sync(); err != nil {
+		tmpFile.Close()
+		log.Fatalf("failed syncing wallet file: %s", err)
+	}
+
+	if err := tmpFile.Close(); err != nil {
+		log.Fatalf("failed closing wallet file: %s", err)
+	}
+
+	if err := os.Rename(tmpName, walletFile); err != nil {
+		log.Fatalf("failed replacing wallet file: %s", err)
+	}
+
+	saved = true
 }
