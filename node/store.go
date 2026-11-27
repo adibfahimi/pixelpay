@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const stateVersion = 4
+const stateVersion = 5
 
 var (
 	metaBucket    = []byte("meta")
