@@ -367,6 +367,7 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 func main() {
 	chainFile := flag.String("data", "pixelpay-chain.json", "path to the chain data file")
 	listenAddress := flag.String("listen", "127.0.0.1:3000", "address to listen on")
+	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback listening without authentication")
 	difficulty := flag.Int64("difficulty", config.DefaultDifficulty, "proof of work difficulty")
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
 	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
@@ -382,6 +383,14 @@ func main() {
 
 	if *authToken != "" && !tlsConfigured {
 		log.Fatal("auth token requires TLS; set -tls-cert and -tls-key")
+	}
+
+	if err := validateListenAddress(*listenAddress, tlsConfigured, *authToken, *allowInsecure); err != nil {
+		log.Fatal(err)
+	}
+
+	if *allowInsecure && !tlsConfigured && *authToken == "" {
+		log.Printf("WARNING: listening on %s without TLS or authentication", *listenAddress)
 	}
 
 	s, err := newServerWithDifficulty(*chainFile, *difficulty)

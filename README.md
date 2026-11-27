@@ -28,11 +28,22 @@ Alternatively, you can run the node using Docker:
 git clone https://github.com/adibfahimi/pixelpay
 cd pixelpay
 docker build -t pixelpay-node .
-docker run -p 3000:3000 -v pixelpay-data:/data pixelpay-node
+docker run -v pixelpay-data:/data pixelpay-node
 ```
 
-The container runs as an unprivileged user and stores the chain in the
-`pixelpay-data` volume. `wallet.json` and local chain files are excluded from
+The container runs as an unprivileged user, stores the chain in the
+`pixelpay-data` volume, and listens only on loopback by default. To expose it,
+configure TLS and a token:
+
+```bash
+docker run -p 3000:3000 -v pixelpay-data:/data \
+  -v "$PWD/certs:/certs" -e PIXELPAY_AUTH_TOKEN=secret \
+  pixelpay-node -listen 0.0.0.0:3000 \
+  -tls-cert /certs/cert.pem -tls-key /certs/key.pem
+```
+
+Exposing the node without TLS and authentication requires the explicit
+`-allow-insecure` flag. `wallet.json` and local chain files are excluded from
 the build context.
 
 ## Chain data
@@ -49,11 +60,12 @@ Pass `-data ""` to run with in-memory state only.
 
 ## Network security
 
-The node listens on `127.0.0.1:3000` by default. Use `-listen` to expose it on
-another interface, for example inside Docker:
+The node listens on `127.0.0.1:3000` by default. Listening on a non-loopback
+address requires token authentication with TLS, unless `-allow-insecure` is
+passed explicitly:
 
 ```bash
-./pixelpay-node -listen 0.0.0.0:3000
+./pixelpay-node -listen 0.0.0.0:3000 -allow-insecure
 ```
 
 TLS and token authentication are optional. A token is only accepted when TLS is

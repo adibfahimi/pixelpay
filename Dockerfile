@@ -26,4 +26,4 @@ EXPOSE 3000
 USER 65532:65532
 
 ENTRYPOINT ["pixelpay-node"]
-CMD ["-listen", "0.0.0.0:3000"]
+CMD ["-listen", "127.0.0.1:3000"]
