@@ -70,21 +70,26 @@ passed explicitly:
 ```
 
 TLS and token authentication are optional. A token is only accepted when TLS is
-enabled, so credentials are never sent in plaintext:
+enabled, so credentials are never sent in plaintext. Prefer secret files over
+command-line or environment values:
 
 ```bash
+printf '%s' 'secret' > node-token
+chmod 600 node-token
+
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
 
-./pixelpay-node -tls-cert cert.pem -tls-key key.pem -auth-token secret
+./pixelpay-node -tls-cert cert.pem -tls-key key.pem -auth-token-file node-token
 
-./pixelpay-wallet -tls-ca cert.pem -token secret -balance
-./pixelpay-miner -node localhost:3000 -tls-ca cert.pem -token secret \
+./pixelpay-wallet -tls-ca cert.pem -token-file node-token -balance
+./pixelpay-miner -node localhost:3000 -tls-ca cert.pem -token-file node-token \
   -address <wallet-address>
 ```
 
-The node also rate limits requests per client IP and rejects oversized gRPC
-messages.
+`PIXELPAY_AUTH_TOKEN` and `-token` are still available for automation, but files
+keep secrets out of shell history and process arguments. The node also rate
+limits requests per client IP and rejects oversized gRPC messages.
 
 ## Using the Wallet and Miner
 
@@ -130,15 +135,19 @@ The file is created with `0600` permissions, and the wallet refuses to leave an
 existing file readable by other users. Never commit `wallet.json`; it is listed
 in `.gitignore`.
 
-To encrypt the private key at rest, set `PIXELPAY_WALLET_PASSPHRASE`:
+To encrypt the private key at rest, provide a passphrase file:
 
 ```bash
-PIXELPAY_WALLET_PASSPHRASE='your passphrase' ./pixelpay-wallet -balance
+printf '%s' 'your passphrase' > wallet-passphrase
+chmod 600 wallet-passphrase
+./pixelpay-wallet -passphrase-file wallet-passphrase -balance
 ```
 
 The key is encrypted with Argon2id and AES-256-GCM. Existing plaintext wallets
-are migrated automatically the next time they are loaded with the variable set.
+are migrated automatically the next time they are loaded with a passphrase.
 Without the passphrase an encrypted wallet cannot be opened.
+`PIXELPAY_WALLET_PASSPHRASE` is still available for automation, but a 0600 file
+keeps the passphrase out of shell history and process arguments.
 
 ## Notes
 

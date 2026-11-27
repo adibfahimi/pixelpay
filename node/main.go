@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	"github.com/adibfahimi/pixelpay/config"
+	"github.com/adibfahimi/pixelpay/internal/secret"
 	"github.com/adibfahimi/pixelpay/utils"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/grpc"
@@ -420,8 +421,18 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate")
 	tlsKey := flag.String("tls-key", "", "path to the TLS private key")
 	authToken := flag.String("auth-token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token required from clients")
+	authTokenFile := flag.String("auth-token-file", "", "read the bearer token from a file")
 
 	flag.Parse()
+
+	if *authTokenFile != "" {
+		value, err := secret.ReadFile(*authTokenFile)
+		if err != nil {
+			log.Fatalf("failed to read auth token file: %v", err)
+		}
+
+		*authToken = value
+	}
 
 	tlsConfigured := *tlsCert != "" || *tlsKey != ""
 

@@ -70,7 +70,11 @@ func generateWallet(nodeAddress string, passphrase string) (Wallet, error) {
 }
 
 func LoadWallet(nodeAddress string) Wallet {
-	w, err := loadWallet(nodeAddress, os.Getenv(passphraseEnv))
+	return LoadWalletWithPassphrase(nodeAddress, os.Getenv(passphraseEnv))
+}
+
+func LoadWalletWithPassphrase(nodeAddress string, passphrase string) Wallet {
+	w, err := loadWallet(nodeAddress, passphrase)
 	if err != nil {
 		log.Fatalf("failed to load wallet: %s", err)
 	}
@@ -224,6 +228,10 @@ func ExportWallet(destination string) error {
 // ImportWallet validates and copies a wallet file into the current directory.
 // It refuses to overwrite an existing wallet.
 func ImportWallet(source string) error {
+	return ImportWalletWithPassphrase(source, os.Getenv(passphraseEnv))
+}
+
+func ImportWalletWithPassphrase(source string, passphrase string) error {
 	data, err := os.ReadFile(source)
 	if err != nil {
 		return fmt.Errorf("read import file: %w", err)
@@ -238,7 +246,7 @@ func ImportWallet(source string) error {
 		return fmt.Errorf("import file does not contain a private key")
 	}
 
-	if _, err := imported.privateKeyHex(os.Getenv(passphraseEnv)); err != nil {
+	if _, err := imported.privateKeyHex(passphrase); err != nil {
 		return fmt.Errorf("validate import file: %w", err)
 	}
 

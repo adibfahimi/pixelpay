@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
+	"github.com/adibfahimi/pixelpay/internal/secret"
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/adibfahimi/pixelpay/wallet/wallet"
 	"google.golang.org/grpc/codes"
@@ -112,15 +113,39 @@ func main() {
 	amount := flag.Int64("amount", 0, "Set amount to send")
 	nodeAddress := flag.String("node", "localhost:3000", "Set node address")
 	token := flag.String("token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "Bearer token for the node")
+	tokenFile := flag.String("token-file", "", "Read the node auth token from a file")
+	passphraseFile := flag.String("passphrase-file", "", "Read the wallet passphrase from a file")
 	tlsCA := flag.String("tls-ca", "", "Path to the node TLS CA certificate")
 	tlsServerName := flag.String("tls-server-name", "", "Override the TLS server name")
 
 	flag.Parse()
 
+	passphrase := os.Getenv("PIXELPAY_WALLET_PASSPHRASE")
+	if *passphraseFile != "" {
+		value, err := secret.ReadFile(*passphraseFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: failed to read passphrase file: %v\n", err)
+			os.Exit(1)
+		}
+
+		passphrase = value
+	}
+
+	tokenValue := *token
+	if *tokenFile != "" {
+		value, err := secret.ReadFile(*tokenFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: failed to read token file: %v\n", err)
+			os.Exit(1)
+		}
+
+		tokenValue = value
+	}
+
 	address := normalizeNodeAddress(*nodeAddress)
 
 	if *importPath != "" {
-		if err := wallet.ImportWallet(*importPath); err != nil {
+		if err := wallet.ImportWalletWithPassphrase(*importPath, passphrase); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
@@ -131,7 +156,7 @@ func main() {
 	}
 
 	if *exportPath != "" || *showAddress {
-		w := wallet.LoadWallet(address)
+		w := wallet.LoadWalletWithPassphrase(address, passphrase)
 
 		if *exportPath != "" {
 			if err := wallet.ExportWallet(*exportPath); err != nil {
@@ -150,7 +175,7 @@ func main() {
 	}
 
 	conn, err := pixelpayclient.Dial(address, pixelpayclient.Options{
-		Token:         *token,
+		Token:         tokenValue,
 		TLSCA:         *tlsCA,
 		TLSServerName: *tlsServerName,
 	})
@@ -175,7 +200,7 @@ func main() {
 		return
 	}
 
-	w := wallet.LoadWallet(address)
+	w := wallet.LoadWalletWithPassphrase(address, passphrase)
 
 	accountRes, err := client.GetAccount(ctx, &pb.AddressRequest{
 		Address: w.Address,

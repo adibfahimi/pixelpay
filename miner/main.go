@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/adibfahimi/pixelpay/api"
 	pixelpayclient "github.com/adibfahimi/pixelpay/internal/client"
+	"github.com/adibfahimi/pixelpay/internal/secret"
 	"github.com/adibfahimi/pixelpay/miner/mine"
 	"github.com/adibfahimi/pixelpay/utils"
 )
@@ -40,6 +41,7 @@ func main() {
 	poolAddress := flag.String("pool", "", "set pool address for pool mining")
 	address := flag.String("address", "", "set wallet address")
 	token := flag.String("token", os.Getenv("PIXELPAY_AUTH_TOKEN"), "bearer token for the node")
+	tokenFile := flag.String("token-file", "", "read the node auth token from a file")
 	tlsCA := flag.String("tls-ca", "", "path to the node TLS CA certificate")
 	tlsServerName := flag.String("tls-server-name", "", "override the TLS server name")
 
@@ -66,8 +68,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	tokenValue := *token
+	if *tokenFile != "" {
+		value, err := secret.ReadFile(*tokenFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: failed to read token file: %v\n", err)
+			os.Exit(1)
+		}
+
+		tokenValue = value
+	}
+
 	conn, err := pixelpayclient.Dial(normalizeNodeAddress(*nodeAddress), pixelpayclient.Options{
-		Token:         *token,
+		Token:         tokenValue,
 		TLSCA:         *tlsCA,
 		TLSServerName: *tlsServerName,
 	})
