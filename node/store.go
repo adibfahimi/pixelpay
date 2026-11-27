@@ -12,6 +12,7 @@ import (
 	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	bolt "go.etcd.io/bbolt"
+	"google.golang.org/protobuf/proto"
 )
 
 const stateVersion = 4
@@ -385,6 +386,38 @@ func validateChain(chain []*pb.Block, difficulty int64, miningReward int64) erro
 	}
 
 	return nil
+}
+
+func (s *server) pruneExpiredPendingLocked() (bool, error) {
+	if s.pendingBlock == nil || len(s.pendingBlock.Txs) == 0 {
+		return false, nil
+	}
+
+	now := utils.NowTimestamp()
+	kept := make([]*pb.Tx, 0, len(s.pendingBlock.Txs))
+
+	for _, tx := range s.pendingBlock.Txs {
+		if tx.Timestamp < now-int64(config.MaxTxAge) || tx.Timestamp > now+int64(config.MaxTxFutureDrift) {
+			continue
+		}
+
+		kept = append(kept, tx)
+	}
+
+	if len(kept) == len(s.pendingBlock.Txs) {
+		return false, nil
+	}
+
+	next := proto.Clone(s.pendingBlock).(*pb.Block)
+	next.Txs = kept
+
+	if err := s.persistPendingLocked(next); err != nil {
+		return false, err
+	}
+
+	s.pendingBlock = next
+
+	return true, nil
 }
 
 func (s *server) restorePendingBlock(pending *pb.Block) (*pb.Block, error) {

@@ -277,6 +277,10 @@ func (s *server) GetBlockToMine(ctx context.Context, req *pb.Empty) (*pb.BlockTo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if _, err := s.pruneExpiredPendingLocked(); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to prune expired transactions: %v", err)
+	}
+
 	if !s.canMineLocked() {
 		return nil, status.Error(codes.FailedPrecondition, "block interval has not elapsed")
 	}

@@ -144,6 +144,17 @@ func IsValidBlock(block *pb.Block) error {
 		if err := IsValidTx(tx); err != nil {
 			return fmt.Errorf("invalid block: invalid transaction: %v", err)
 		}
+
+		blockTime := time.Unix(block.Timestamp, 0)
+		txTime := time.Unix(0, tx.Timestamp)
+
+		if blockTime.Sub(txTime) > config.MaxTxAge {
+			return fmt.Errorf("invalid block: transaction %s has expired", tx.Hash)
+		}
+
+		if txTime.Sub(blockTime) > config.MaxTxFutureDrift {
+			return fmt.Errorf("invalid block: transaction %s is too far in the future", tx.Hash)
+		}
 	}
 
 	return nil

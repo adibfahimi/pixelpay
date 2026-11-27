@@ -24,13 +24,17 @@ func newKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 }
 
 func newSignedTx(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64) *pb.Tx {
+	return newSignedTxAt(t, key, from, to, amount, utils.NowTimestamp())
+}
+
+func newSignedTxAt(t *testing.T, key *ecdsa.PrivateKey, from string, to string, amount int64, timestamp int64) *pb.Tx {
 	t.Helper()
 
 	tx := &pb.Tx{
 		FromAddress: from,
 		ToAddress:   to,
 		Amount:      amount,
-		Timestamp:   utils.NowTimestamp(),
+		Timestamp:   timestamp,
 		Nonce:       utils.NewNonce(),
 	}
 	tx.Hash = utils.CalculateTxHash(tx)

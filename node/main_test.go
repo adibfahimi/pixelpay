@@ -479,6 +479,44 @@ func TestSendTxRejectsExpiredAndFutureTransactions(t *testing.T) {
 	}
 }
 
+func TestGetBlockToMinePrunesExpiredTransactions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+
+	_, minerAddress := testKey(t)
+	key, from := testKey(t)
+	_, to := testKey(t)
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	expired := testSignedTxAt(t, key, from, to, 10,
+		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+
+	s.mu.Lock()
+	s.pendingBlock.Txs = []*pb.Tx{expired}
+	s.minBlockInterval = 0
+	s.mu.Unlock()
+
+	res, err := s.GetBlockToMine(ctx, &pb.Empty{})
+	if err != nil {
+		t.Fatalf("failed to get block to mine: %v", err)
+	}
+
+	if len(res.Block.Txs) != 0 {
+		t.Fatalf("expected expired transaction to be pruned, got %d txs", len(res.Block.Txs))
+	}
+
+	s.mu.Lock()
+	pending := len(s.pendingBlock.Txs)
+	s.mu.Unlock()
+
+	if pending != 0 {
+		t.Fatalf("expected pending pool to be empty, got %d txs", pending)
+	}
+}
+
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 

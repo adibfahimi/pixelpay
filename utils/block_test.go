@@ -7,6 +7,7 @@ import (
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -109,6 +110,37 @@ func TestTargetForDifficulty(t *testing.T) {
 	expected := new(big.Int).Lsh(big.NewInt(1), 255)
 	if target.Cmp(expected) != 0 {
 		t.Fatalf("expected difficulty 1 target to be 2^255, got %s", target)
+	}
+}
+
+func TestIsValidBlockRejectsExpiredTransaction(t *testing.T) {
+	minerKey, minerAddress := newKey(t)
+	_, recipient := newKey(t)
+
+	expired := newSignedTxAt(t, minerKey, minerAddress, recipient, 10,
+		utils.NowTimestamp()-int64(config.MaxTxAge)-int64(time.Second))
+
+	coinbase := &pb.Tx{
+		ToAddress: minerAddress,
+		Amount:    50,
+		Timestamp: utils.NowTimestamp(),
+		Nonce:     utils.NewNonce(),
+	}
+	coinbase.Hash = utils.CalculateTxHash(coinbase)
+
+	block := &pb.Block{
+		PreviousHash: "0x" + strings.Repeat("1", 64),
+		Txs:          []*pb.Tx{expired, coinbase},
+		Timestamp:    time.Now().Unix(),
+		Difficulty:   1,
+	}
+
+	if err := utils.MineBlock(block); err != nil {
+		t.Fatalf("failed to mine block: %v", err)
+	}
+
+	if err := utils.IsValidBlock(block); err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("expected expired transaction to be rejected, got: %v", err)
 	}
 }
 
