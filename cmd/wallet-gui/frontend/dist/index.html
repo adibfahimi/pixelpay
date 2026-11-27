@@ -152,7 +152,16 @@
               </div>
 
               <button id="send-btn" class="button primary wide">Send transaction</button>
-              <p id="send-result" class="fineprint"></p>
+
+              <div id="send-confirm" class="confirm-box hidden">
+                <p id="send-summary" class="confirm-summary"></p>
+                <div class="button-row">
+                  <button id="send-confirm-btn" class="button primary">Confirm send</button>
+                  <button id="send-cancel-btn" class="button secondary">Cancel</button>
+                </div>
+              </div>
+
+              <p id="send-result" class="fineprint" aria-live="polite"></p>
             </article>
 
             <article class="card">

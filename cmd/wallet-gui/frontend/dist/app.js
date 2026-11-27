@@ -4,6 +4,7 @@ let state = null;
 let settingsLoaded = false;
 let currentError = "";
 let pollTimer = null;
+let pendingSend = null;
 
 function bindingsReady() {
   return Boolean(window.go && window.go.main && window.go.main.App);
@@ -248,13 +249,6 @@ async function createWallet() {
     return;
   }
 
-  if (passphrase === "") {
-    const proceed = window.confirm(
-      "Create a wallet without a passphrase? The private key will be stored unencrypted on this device.",
-    );
-    if (!proceed) return;
-  }
-
   try {
     const next = await invoke("CreateWallet", passphrase);
     state = next;
@@ -304,7 +298,7 @@ async function importWallet() {
   }
 }
 
-async function sendTransaction() {
+function sendTransaction() {
   const receiver = $("receiver").value.trim();
   const amount = Number.parseInt($("amount").value, 10);
   const fee = Number.parseInt($("fee").value, 10);
@@ -322,24 +316,47 @@ async function sendTransaction() {
     return;
   }
 
-  if (!window.confirm(`Send ${amount} PXL to ${receiver} with a ${fee} PXL fee?`)) {
-    return;
-  }
+  pendingSend = { receiver, amount, fee };
+  $("send-summary").textContent =
+    `Send ${formatAmount(amount)} PXL to ${receiver} with a ${formatAmount(fee)} PXL fee. ` +
+    "Transactions cannot be reversed after confirmation.";
+  $("send-confirm").classList.remove("hidden");
+  $("send-result").textContent = "";
+  toast("Review the confirmation below, then click Confirm send.");
+}
+
+function cancelSend() {
+  pendingSend = null;
+  $("send-confirm").classList.add("hidden");
+  $("send-result").textContent = "";
+  toast("Send cancelled");
+}
+
+async function confirmSend() {
+  if (!pendingSend) return;
+
+  const { receiver, amount, fee } = pendingSend;
 
   $("send-btn").disabled = true;
+  $("send-confirm-btn").disabled = true;
   $("send-result").textContent = "Signing and submitting…";
 
   try {
     const hash = await invoke("Send", receiver, amount, fee);
-    $("send-result").textContent = `Submitted: ${hash}`;
+    $("send-result").textContent = `Submitted to the mempool: ${hash}`;
     $("tx-hash").value = hash;
-    toast("Transaction submitted to the mempool");
+    $("receiver").value = "";
+    $("amount").value = "";
+    toast("Transaction submitted");
     await refresh();
     await loadHistory();
   } catch (error) {
     $("send-result").textContent = showError(error);
   } finally {
+    pendingSend = null;
+    $("send-confirm").classList.add("hidden");
     $("send-btn").disabled = false;
+    $("send-confirm-btn").disabled = false;
   }
 }
 
@@ -436,6 +453,8 @@ function bind() {
   $("create-import-btn").addEventListener("click", importWallet);
   $("unlock-btn").addEventListener("click", unlockWallet);
   $("send-btn").addEventListener("click", sendTransaction);
+  $("send-confirm-btn").addEventListener("click", confirmSend);
+  $("send-cancel-btn").addEventListener("click", cancelSend);
   $("status-btn").addEventListener("click", checkStatus);
   $("save-settings").addEventListener("click", saveSettings);
   $("export-btn").addEventListener("click", exportWallet);
