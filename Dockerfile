@@ -8,13 +8,21 @@ RUN go mod download
 COPY . .
 
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
-RUN go build -trimpath -ldflags="-s -w" -o main ./node/main.go
+RUN go build -trimpath -ldflags="-s -w" -o main ./node
 
-FROM scratch
+FROM alpine:3.22
 
-COPY --from=builder ["/build/main", "/"]
+RUN addgroup -g 65532 -S app \
+    && adduser -u 65532 -S -G app app \
+    && mkdir -p /data \
+    && chown app:app /data
+
+COPY --from=builder --chown=app:app /build/main /usr/local/bin/pixelpay-node
+
+WORKDIR /data
+VOLUME ["/data"]
 
 EXPOSE 3000
 USER 65532:65532
 
-ENTRYPOINT ["/main"]
+ENTRYPOINT ["pixelpay-node"]

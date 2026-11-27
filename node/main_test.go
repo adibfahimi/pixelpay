@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,17 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func newTestServer(t *testing.T) *server {
+	t.Helper()
+
+	s, err := newServer(filepath.Join(t.TempDir(), "chain.json"))
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+
+	return s
+}
 
 func testKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 	t.Helper()
@@ -105,9 +117,7 @@ func requireCode(t *testing.T, err error, code codes.Code) {
 func TestNodeBootstrapAndTransfer(t *testing.T) {
 	ctx := context.Background()
 
-	s := newServer()
-	s.difficulty = 1
-	s.pendingBlock.Difficulty = 1
+	s := newTestServer(t)
 
 	minerKey, minerAddress := testKey(t)
 	_, recipient := testKey(t)
@@ -172,9 +182,7 @@ func TestNodeBootstrapAndTransfer(t *testing.T) {
 func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 	ctx := context.Background()
 
-	s := newServer()
-	s.difficulty = 1
-	s.pendingBlock.Difficulty = 1
+	s := newTestServer(t)
 
 	minerKey, minerAddress := testKey(t)
 	_, recipient := testKey(t)
@@ -206,9 +214,7 @@ func TestAddBlockRejectsUnknownTransaction(t *testing.T) {
 func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 	ctx := context.Background()
 
-	s := newServer()
-	s.difficulty = 1
-	s.pendingBlock.Difficulty = 1
+	s := newTestServer(t)
 
 	minerKey, minerAddress := testKey(t)
 	_, recipient := testKey(t)
@@ -245,9 +251,7 @@ func TestAddBlockRejectsWrongDifficultyAndReward(t *testing.T) {
 func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 	ctx := context.Background()
 
-	s := newServer()
-	s.difficulty = 1
-	s.pendingBlock.Difficulty = 1
+	s := newTestServer(t)
 
 	aKey, aAddress := testKey(t)
 	bKey, bAddress := testKey(t)
@@ -300,9 +304,7 @@ func TestAddressCaseIsCaseInsensitive(t *testing.T) {
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 
-	s := newServer()
-	s.difficulty = 1
-	s.pendingBlock.Difficulty = 1
+	s := newTestServer(t)
 
 	minerKey, minerAddress := testKey(t)
 	_, recipient := testKey(t)

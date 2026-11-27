@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"net"
@@ -25,6 +26,7 @@ type server struct {
 	chain        []*pb.Block
 	pendingBlock *pb.Block
 	miningReward int64
+	chainFile    string
 }
 
 func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
@@ -37,26 +39,6 @@ func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
 		Nonce:        0,
 		Difficulty:   difficulty,
 	}
-}
-
-func newServer() *server {
-	s := &server{
-		difficulty:   config.DefaultDifficulty,
-		miningReward: config.DefaultMiningReward,
-	}
-
-	genesis := &pb.Block{
-		Txs:        []*pb.Tx{},
-		Timestamp:  time.Now().Unix(),
-		Nonce:      1,
-		Difficulty: s.difficulty,
-	}
-	genesis.Hash = utils.CalculateBlockHash(genesis)
-
-	s.chain = []*pb.Block{genesis}
-	s.pendingBlock = newPendingBlock(genesis.Hash, s.difficulty)
-
-	return s
 }
 
 // getLatestBlock must be called while holding s.mu.
@@ -228,7 +210,15 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 		}
 	}
 
-	s.chain = append(s.chain, req)
+	nextChain := make([]*pb.Block, len(s.chain)+1)
+	copy(nextChain, s.chain)
+	nextChain[len(s.chain)] = req
+
+	if err := s.saveStateLocked(nextChain, nextPending); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to persist block: %v", err)
+	}
+
+	s.chain = nextChain
 	s.pendingBlock = nextPending
 
 	return &pb.BlockResponse{
@@ -306,7 +296,14 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 		return nil, status.Error(codes.FailedPrecondition, "insufficient balance")
 	}
 
-	s.pendingBlock.Txs = append(s.pendingBlock.Txs, req)
+	nextPending := proto.Clone(s.pendingBlock).(*pb.Block)
+	nextPending.Txs = append(nextPending.Txs, req)
+
+	if err := s.saveStateLocked(s.chain, nextPending); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to persist transaction: %v", err)
+	}
+
+	s.pendingBlock = nextPending
 
 	return &pb.TxResponse{
 		TxHash: req.Hash,
@@ -328,6 +325,15 @@ func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.Ba
 }
 
 func main() {
+	chainFile := flag.String("data", "pixelpay-chain.json", "path to the chain data file")
+
+	flag.Parse()
+
+	s, err := newServer(*chainFile)
+	if err != nil {
+		log.Fatalf("failed to load chain: %v", err)
+	}
+
 	lis, err := net.Listen("tcp", ":3000")
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
@@ -339,9 +345,10 @@ func main() {
 		grpc.MaxConcurrentStreams(100),
 	)
 
-	pb.RegisterBlockchainServiceServer(grpcServer, newServer())
+	pb.RegisterBlockchainServiceServer(grpcServer, s)
 
-	log.Printf("server listening at %v (difficulty %d, reward %d)", lis.Addr(), config.DefaultDifficulty, config.DefaultMiningReward)
+	log.Printf("server listening at %v (height %d, difficulty %d, reward %d)",
+		lis.Addr(), len(s.chain), s.difficulty, s.miningReward)
 	if err := grpcServer.Serve(lis); err != nil {
 		log.Fatalf("failed to serve: %v", err)
 	}

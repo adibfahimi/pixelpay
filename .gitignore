@@ -2,6 +2,10 @@
 wallet.json
 wallet.json.tmp
 
+# chain data
+pixelpay-chain.json
+.chain-*.tmp
+
 # built binaries
 pixelpay-node
 pixelpay-wallet

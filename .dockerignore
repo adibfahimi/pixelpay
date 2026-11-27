@@ -2,6 +2,8 @@
 .gitignore
 wallet.json
 wallet.json.tmp
+pixelpay-chain.json
+.chain-*.tmp
 pixelpay-node
 pixelpay-wallet
 pixelpay-miner

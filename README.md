@@ -15,9 +15,9 @@ The project consists of three main components:
 To build the project components, use the following commands:
 
 ```bash
-go build -o pixelpay-node ./node/main.go
-go build -o pixelpay-wallet ./wallet/main.go
-go build -o pixelpay-miner ./miner/main.go
+go build -o pixelpay-node ./node
+go build -o pixelpay-wallet ./wallet
+go build -o pixelpay-miner ./miner
 ```
 
 ## Running with Docker
@@ -28,12 +28,24 @@ Alternatively, you can run the node using Docker:
 git clone https://github.com/adibfahimi/pixelpay
 cd pixelpay
 docker build -t pixelpay-node .
-docker run -p 3000:3000 pixelpay-node
+docker run -p 3000:3000 -v pixelpay-data:/data pixelpay-node
 ```
 
-The container runs as an unprivileged user. `wallet.json` is excluded from the
-build context so a local private key cannot accidentally end up inside the
-image.
+The container runs as an unprivileged user and stores the chain in the
+`pixelpay-data` volume. `wallet.json` and local chain files are excluded from
+the build context.
+
+## Chain data
+
+The node persists the chain and pending transactions in
+`pixelpay-chain.json` by default, and reloads it on startup. Use `-data` to
+choose another path:
+
+```bash
+./pixelpay-node -data /var/lib/pixelpay/chain.json
+```
+
+Pass `-data ""` to run with in-memory state only.
 
 ## Using the Wallet and Miner
 
