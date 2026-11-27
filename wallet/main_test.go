@@ -24,11 +24,22 @@ type fakeClient struct {
 
 	pendingBlock *pb.Block
 	pendingErr   error
+
+	confirmed *pb.Tx
+	txErr     error
 }
 
 func (f *fakeClient) SendTx(ctx context.Context, tx *pb.Tx, opts ...grpc.CallOption) (*pb.TxResponse, error) {
 	f.sent = tx
 	return f.response, f.err
+}
+
+func (f *fakeClient) GetTxByHash(ctx context.Context, in *pb.HashRequest, opts ...grpc.CallOption) (*pb.Tx, error) {
+	if f.txErr != nil {
+		return nil, f.txErr
+	}
+
+	return f.confirmed, nil
 }
 
 func (f *fakeClient) GetBlockToMine(ctx context.Context, in *pb.Empty, opts ...grpc.CallOption) (*pb.BlockToMineResponse, error) {
@@ -191,6 +202,47 @@ func TestPendingOutgoingReturnsUnexpectedErrors(t *testing.T) {
 	client := &fakeClient{pendingErr: status.Error(codes.Internal, "boom")}
 
 	if _, err := pendingOutgoing(context.Background(), client, address); err == nil {
+		t.Fatal("expected unexpected errors to be returned")
+	}
+}
+
+func TestTransactionStatus(t *testing.T) {
+	ctx := context.Background()
+	hash := "0xabc"
+
+	confirmed := &fakeClient{confirmed: &pb.Tx{Hash: hash}}
+	gotStatus, err := transactionStatus(ctx, confirmed, hash)
+	if err != nil || gotStatus != "confirmed" {
+		t.Fatalf("confirmed status = %q, err = %v", gotStatus, err)
+	}
+
+	pendingTx := &pb.Tx{Hash: hash}
+	pending := &fakeClient{
+		txErr:        status.Error(codes.NotFound, "not found"),
+		pendingBlock: &pb.Block{Txs: []*pb.Tx{pendingTx}},
+	}
+	gotStatus, err = transactionStatus(ctx, pending, "0x"+"ab"+"c")
+	if err != nil || gotStatus != "pending" {
+		t.Fatalf("pending status = %q, err = %v", gotStatus, err)
+	}
+
+	missing := &fakeClient{txErr: status.Error(codes.NotFound, "not found")}
+	gotStatus, err = transactionStatus(ctx, missing, hash)
+	if err != nil || gotStatus != "not found" {
+		t.Fatalf("missing status = %q, err = %v", gotStatus, err)
+	}
+
+	emptyPool := &fakeClient{
+		txErr:      status.Error(codes.NotFound, "not found"),
+		pendingErr: status.Error(codes.FailedPrecondition, "no transactions"),
+	}
+	gotStatus, err = transactionStatus(ctx, emptyPool, hash)
+	if err != nil || gotStatus != "not found" {
+		t.Fatalf("empty pool status = %q, err = %v", gotStatus, err)
+	}
+
+	broken := &fakeClient{txErr: status.Error(codes.Internal, "boom")}
+	if _, err := transactionStatus(ctx, broken, hash); err == nil {
 		t.Fatal("expected unexpected errors to be returned")
 	}
 }

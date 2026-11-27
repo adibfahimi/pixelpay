@@ -96,9 +96,44 @@ func SendTransaction(ctx context.Context, client pb.BlockchainServiceClient, w w
 	return res.TxHash, nil
 }
 
+func transactionStatus(ctx context.Context, client pb.BlockchainServiceClient, hash string) (string, error) {
+	if hash == "" {
+		return "", fmt.Errorf("transaction hash is required")
+	}
+
+	_, err := client.GetTxByHash(ctx, &pb.HashRequest{Hash: hash})
+	if err == nil {
+		return "confirmed", nil
+	}
+
+	if status.Code(err) != codes.NotFound {
+		return "", fmt.Errorf("an error occurred while checking transaction: %w", err)
+	}
+
+	res, err := client.GetBlockToMine(ctx, &pb.Empty{})
+	if err != nil {
+		if status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.NotFound {
+			return "not found", nil
+		}
+
+		return "", fmt.Errorf("an error occurred while checking pending transactions: %w", err)
+	}
+
+	if res.Block != nil {
+		for _, tx := range res.Block.Txs {
+			if strings.EqualFold(tx.Hash, hash) {
+				return "pending", nil
+			}
+		}
+	}
+
+	return "not found", nil
+}
+
 func main() {
 	isSend := flag.Bool("send", false, "Send command")
 	isBalance := flag.Bool("balance", false, "balance command")
+	statusHash := flag.String("status", "", "Check transaction status by hash")
 	receiver := flag.String("receiver", "", "Set receiver address")
 	amount := flag.Int64("amount", 0, "Set amount to send")
 	nodeAddress := flag.String("node", "localhost:3000", "Set node address")
@@ -109,7 +144,6 @@ func main() {
 	flag.Parse()
 
 	address := normalizeNodeAddress(*nodeAddress)
-	w := wallet.LoadWallet(address)
 
 	conn, err := pixelpayclient.Dial(address, pixelpayclient.Options{
 		Token:         *token,
@@ -124,6 +158,20 @@ func main() {
 
 	client := pb.NewBlockchainServiceClient(conn)
 	ctx := context.Background()
+
+	if *statusHash != "" {
+		status, err := transactionStatus(ctx, client, *statusHash)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+
+		fmt.Printf("Transaction %s: %s\n", *statusHash, status)
+
+		return
+	}
+
+	w := wallet.LoadWallet(address)
 
 	balanceRes, err := client.GetBalance(ctx, &pb.AddressRequest{
 		Address: w.Address,
@@ -163,7 +211,8 @@ func main() {
 			os.Exit(1)
 		}
 
-		fmt.Printf("Transaction sent successfully! tx hash: %s\n", txHash)
+		fmt.Printf("Transaction submitted to the mempool (pending): %s\n", txHash)
+		fmt.Printf("Check confirmation with: pixelpay-wallet -status %s\n", txHash)
 	} else {
 		fmt.Println("Command not found :(")
 	}
