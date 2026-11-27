@@ -2,37 +2,167 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
+	"sync"
 	"time"
 
 	pb "github.com/adibfahimi/pixelpay/api"
+	"github.com/adibfahimi/pixelpay/config"
 	"github.com/adibfahimi/pixelpay/utils"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type server struct {
 	pb.UnimplementedBlockchainServiceServer
 
+	mu           sync.Mutex
 	difficulty   int64
 	chain        []*pb.Block
 	pendingBlock *pb.Block
 	miningReward int64
 }
 
+func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
+	return &pb.Block{
+		Hash:         "",
+		PreviousHash: previousHash,
+		MerkleRoot:   "",
+		Txs:          []*pb.Tx{},
+		Timestamp:    time.Now().Unix(),
+		Nonce:        0,
+		Difficulty:   difficulty,
+	}
+}
+
+func newServer() *server {
+	s := &server{
+		difficulty:   config.DefaultDifficulty,
+		miningReward: config.DefaultMiningReward,
+	}
+
+	genesis := &pb.Block{
+		Txs:        []*pb.Tx{},
+		Timestamp:  time.Now().Unix(),
+		Nonce:      1,
+		Difficulty: s.difficulty,
+	}
+	genesis.Hash = utils.CalculateBlockHash(genesis)
+
+	s.chain = []*pb.Block{genesis}
+	s.pendingBlock = newPendingBlock(genesis.Hash, s.difficulty)
+
+	return s
+}
+
+// getLatestBlock must be called while holding s.mu.
 func (s *server) getLatestBlock() *pb.Block {
 	return s.chain[len(s.chain)-1]
 }
 
+// balanceLocked must be called while holding s.mu.
+func (s *server) balanceLocked(address string) int64 {
+	balance := int64(0)
+
+	for _, block := range s.chain {
+		for _, tx := range block.Txs {
+			if tx.FromAddress == address {
+				balance -= tx.Amount
+			}
+
+			if tx.ToAddress == address {
+				balance += tx.Amount
+			}
+		}
+	}
+
+	return balance
+}
+
+// validateBlockTxsLocked makes sure the block only contains transactions that
+// are in the pool, pays the expected reward and never spends more than the
+// sender owns. It must be called while holding s.mu.
+func (s *server) validateBlockTxsLocked(block *pb.Block) error {
+	pending := make(map[string]bool, len(s.pendingBlock.Txs))
+	for _, tx := range s.pendingBlock.Txs {
+		pending[tx.Hash] = true
+	}
+
+	balances := make(map[string]int64)
+	balanceOf := func(address string) int64 {
+		if balance, ok := balances[address]; ok {
+			return balance
+		}
+
+		balance := s.balanceLocked(address)
+		balances[address] = balance
+
+		return balance
+	}
+
+	coinbaseCount := 0
+
+	for _, tx := range block.Txs {
+		if utils.IsCoinbaseTx(tx) {
+			coinbaseCount++
+
+			if coinbaseCount > 1 {
+				return fmt.Errorf("multiple coinbase transactions")
+			}
+
+			if tx.Amount != s.miningReward {
+				return fmt.Errorf("invalid coinbase amount: got %d, want %d", tx.Amount, s.miningReward)
+			}
+
+			balances[tx.ToAddress] = balanceOf(tx.ToAddress) + tx.Amount
+			continue
+		}
+
+		if !pending[tx.Hash] {
+			return fmt.Errorf("block contains unknown transaction %s", tx.Hash)
+		}
+
+		delete(pending, tx.Hash)
+
+		if balanceOf(tx.FromAddress) < tx.Amount {
+			return fmt.Errorf("insufficient balance for %s", tx.FromAddress)
+		}
+
+		balances[tx.FromAddress] = balanceOf(tx.FromAddress) - tx.Amount
+		balances[tx.ToAddress] = balanceOf(tx.ToAddress) + tx.Amount
+	}
+
+	return nil
+}
+
+// canMineLocked reports whether a block can be produced. Empty blocks are only
+// allowed for the first block so that miners can bootstrap their balance
+// without allowing the chain to grow indefinitely on empty blocks. It must be
+// called while holding s.mu.
+func (s *server) canMineLocked() bool {
+	return len(s.pendingBlock.Txs) > 0 || len(s.chain) == 1
+}
+
 func (s *server) GetAllBlocks(ctx context.Context, req *pb.Empty) (*pb.BlocksResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	blocks := make([]*pb.Block, len(s.chain))
+	copy(blocks, s.chain)
+
 	return &pb.BlocksResponse{
-		Blocks: s.chain,
+		Blocks: blocks,
 	}, nil
 }
 
 func (s *server) GetBlockByHash(ctx context.Context, req *pb.HashRequest) (*pb.BlockResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for _, block := range s.chain {
 		if block.Hash == req.Hash {
 			return &pb.BlockResponse{
@@ -41,34 +171,61 @@ func (s *server) GetBlockByHash(ctx context.Context, req *pb.HashRequest) (*pb.B
 		}
 	}
 
-	return nil, status.Error(codes.NotFound, "Block not found")
+	return nil, status.Error(codes.NotFound, "block not found")
 }
 
 func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse, error) {
-	if len(s.pendingBlock.Txs) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "No transactions to add")
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "block is required")
+	}
+
+	// Stateless validation (hash, proof of work and signatures) can be done
+	// without holding the node lock.
+	if err := utils.IsValidBlock(req); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.canMineLocked() {
+		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
 	}
 
 	latestBlock := s.getLatestBlock()
 
 	if latestBlock.Hash != req.PreviousHash {
-		return nil, status.Error(codes.InvalidArgument, "Invalid previous hash")
+		return nil, status.Error(codes.InvalidArgument, "invalid previous hash")
 	}
 
-	if err := utils.IsValidBlock(req); err != nil {
+	if req.Difficulty != s.difficulty {
+		return nil, status.Error(codes.InvalidArgument, "invalid difficulty")
+	}
+
+	if req.Timestamp < latestBlock.Timestamp {
+		return nil, status.Error(codes.InvalidArgument, "invalid timestamp")
+	}
+
+	if err := s.validateBlockTxsLocked(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
-	s.chain = append(s.chain, req)
-	s.pendingBlock = &pb.Block{
-		Hash:         "",
-		PreviousHash: latestBlock.Hash,
-		MerkleRoot:   "",
-		Txs:          []*pb.Tx{},
-		Timestamp:    time.Now().Unix(),
-		Nonce:        0,
-		Difficulty:   s.difficulty,
+	included := make(map[string]bool, len(req.Txs))
+	for _, tx := range req.Txs {
+		if !utils.IsCoinbaseTx(tx) {
+			included[tx.Hash] = true
+		}
 	}
+
+	nextPending := newPendingBlock(req.Hash, s.difficulty)
+	for _, tx := range s.pendingBlock.Txs {
+		if !included[tx.Hash] {
+			nextPending.Txs = append(nextPending.Txs, tx)
+		}
+	}
+
+	s.chain = append(s.chain, req)
+	s.pendingBlock = nextPending
 
 	return &pb.BlockResponse{
 		Block: req,
@@ -76,6 +233,9 @@ func (s *server) AddBlock(ctx context.Context, req *pb.Block) (*pb.BlockResponse
 }
 
 func (s *server) GetTxByHash(ctx context.Context, req *pb.HashRequest) (*pb.Tx, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for _, block := range s.chain {
 		for _, tx := range block.Txs {
 			if tx.Hash == req.Hash {
@@ -84,23 +244,62 @@ func (s *server) GetTxByHash(ctx context.Context, req *pb.HashRequest) (*pb.Tx, 
 		}
 	}
 
-	return nil, status.Error(codes.NotFound, "Transaction not found")
+	return nil, status.Error(codes.NotFound, "transaction not found")
 }
 
 func (s *server) GetBlockToMine(ctx context.Context, req *pb.Empty) (*pb.BlockToMineResponse, error) {
-	if len(s.pendingBlock.Txs) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "No transactions to add")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.canMineLocked() {
+		return nil, status.Error(codes.FailedPrecondition, "no transactions to add")
 	}
 
 	return &pb.BlockToMineResponse{
-		Block:  s.pendingBlock,
+		Block:  proto.Clone(s.pendingBlock).(*pb.Block),
 		Reward: s.miningReward,
 	}, nil
 }
 
 func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "transaction is required")
+	}
+
 	if err := utils.IsValidTx(req); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.pendingBlock.Txs) >= config.MaxPendingTxs {
+		return nil, status.Error(codes.ResourceExhausted, "transaction pool is full")
+	}
+
+	for _, tx := range s.pendingBlock.Txs {
+		if tx.Hash == req.Hash {
+			return nil, status.Error(codes.AlreadyExists, "transaction is already pending")
+		}
+	}
+
+	for _, block := range s.chain {
+		for _, tx := range block.Txs {
+			if tx.Hash == req.Hash {
+				return nil, status.Error(codes.AlreadyExists, "transaction is already in the chain")
+			}
+		}
+	}
+
+	balance := s.balanceLocked(req.FromAddress)
+	for _, tx := range s.pendingBlock.Txs {
+		if tx.FromAddress == req.FromAddress {
+			balance -= tx.Amount
+		}
+	}
+
+	if balance < req.Amount {
+		return nil, status.Error(codes.FailedPrecondition, "insufficient balance")
 	}
 
 	s.pendingBlock.Txs = append(s.pendingBlock.Txs, req)
@@ -112,22 +311,15 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 }
 
 func (s *server) GetBalance(ctx context.Context, req *pb.AddressRequest) (*pb.BalanceResponse, error) {
-	balance := int64(0)
-
-	for _, block := range s.chain {
-		for _, tx := range block.Txs {
-			if tx.FromAddress == req.Address {
-				balance -= tx.Amount
-			}
-
-			if tx.ToAddress == req.Address {
-				balance += tx.Amount
-			}
-		}
+	if req == nil || !utils.IsValidAddress(req.Address) {
+		return nil, status.Error(codes.InvalidArgument, "invalid address")
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	return &pb.BalanceResponse{
-		Balance: balance,
+		Balance: s.balanceLocked(req.Address),
 	}, nil
 }
 
@@ -137,11 +329,15 @@ func main() {
 		log.Fatalf("failed to listen: %v", err)
 	}
 
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(
+		grpc.MaxRecvMsgSize(config.MaxGRPCMessageSize),
+		grpc.MaxSendMsgSize(config.MaxGRPCMessageSize),
+		grpc.MaxConcurrentStreams(100),
+	)
 
-	pb.RegisterBlockchainServiceServer(grpcServer, &server{})
+	pb.RegisterBlockchainServiceServer(grpcServer, newServer())
 
-	log.Printf("server listening at %v", lis.Addr())
+	log.Printf("server listening at %v (difficulty %d, reward %d)", lis.Addr(), config.DefaultDifficulty, config.DefaultMiningReward)
 	if err := grpcServer.Serve(lis); err != nil {
 		log.Fatalf("failed to serve: %v", err)
 	}
