@@ -35,6 +35,10 @@ const (
 	// MaxPendingTxs limits the size of the transaction pool.
 	MaxPendingTxs = 1000
 
+	// MaxPendingTxsPerAccount limits how many transactions one account may
+	// keep in the pool at once.
+	MaxPendingTxsPerAccount = 100
+
 	// MaxBlockFutureDrift is the maximum number of seconds a block timestamp
 	// may be ahead of the node clock.
 	MaxBlockFutureDrift = int64(120)

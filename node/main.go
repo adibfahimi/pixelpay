@@ -24,14 +24,15 @@ import (
 type server struct {
 	pb.UnimplementedBlockchainServiceServer
 
-	mu               sync.Mutex
-	difficulty       int64
-	chain            []*pb.Block
-	pendingBlock     *pb.Block
-	miningReward     int64
-	minBlockInterval int64
-	chainFile        string
-	db               *bolt.DB
+	mu                   sync.Mutex
+	difficulty           int64
+	chain                []*pb.Block
+	pendingBlock         *pb.Block
+	miningReward         int64
+	minBlockInterval     int64
+	maxPendingPerAccount int
+	chainFile            string
+	db                   *bolt.DB
 }
 
 func newPendingBlock(previousHash string, difficulty int64) *pb.Block {
@@ -332,10 +333,22 @@ func (s *server) SendTx(ctx context.Context, req *pb.Tx) (*pb.TxResponse, error)
 	}
 
 	balance := s.balanceLocked(req.FromAddress)
+	pendingForSender := 0
+
 	for _, tx := range s.pendingBlock.Txs {
 		if utils.AddressesEqual(tx.FromAddress, req.FromAddress) {
+			pendingForSender++
 			balance -= tx.Amount
 		}
+	}
+
+	maxPending := s.maxPendingPerAccount
+	if maxPending <= 0 {
+		maxPending = config.MaxPendingTxsPerAccount
+	}
+
+	if pendingForSender >= maxPending {
+		return nil, status.Error(codes.ResourceExhausted, "too many pending transactions for this account")
 	}
 
 	if balance < req.Amount {

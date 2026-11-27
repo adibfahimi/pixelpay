@@ -517,6 +517,31 @@ func TestGetBlockToMinePrunesExpiredTransactions(t *testing.T) {
 	}
 }
 
+func TestSendTxLimitsPendingPerAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestServer(t)
+	s.maxPendingPerAccount = 2
+
+	key, minerAddress := testKey(t)
+	_, to := testKey(t)
+	from := minerAddress
+
+	bootstrap := mustGetBlockToMine(t, s)
+	bootstrap.Txs = append(bootstrap.Txs, testCoinbase(t, minerAddress, s.miningReward))
+	mustAddBlock(t, s, bootstrap)
+
+	for i := 0; i < 2; i++ {
+		tx := testSignedTx(t, key, from, to, 1)
+		if _, err := s.SendTx(ctx, tx); err != nil {
+			t.Fatalf("failed to send tx %d: %v", i, err)
+		}
+	}
+
+	tx := testSignedTx(t, key, from, to, 1)
+	_, err := s.SendTx(ctx, tx)
+	requireCode(t, err, codes.ResourceExhausted)
+}
+
 func TestGetBlockToMineReturnsCopy(t *testing.T) {
 	ctx := context.Background()
 

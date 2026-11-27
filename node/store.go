@@ -60,10 +60,11 @@ func newServerWithDifficulty(chainFile string, difficulty int64) (*server, error
 	}
 
 	s := &server{
-		difficulty:       difficulty,
-		miningReward:     config.DefaultMiningReward,
-		minBlockInterval: config.MinBlockInterval,
-		chainFile:        chainFile,
+		difficulty:           difficulty,
+		miningReward:         config.DefaultMiningReward,
+		minBlockInterval:     config.MinBlockInterval,
+		maxPendingPerAccount: config.MaxPendingTxsPerAccount,
+		chainFile:            chainFile,
 	}
 
 	if err := s.loadState(); err != nil {
